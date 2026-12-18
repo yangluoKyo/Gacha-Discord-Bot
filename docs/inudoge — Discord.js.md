@@ -4,11 +4,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 2026.12.17 |
-| 最后更新 | 2026-12-17 |
+| 文档版本 | 2026.12.18 |
+| 最后更新 | 2026-12-18 |
 | 本文档负责 | Discord 命令、引擎子进程管理、响应校验、卡片展示、背包分页、交互权限、错误文案与 Bot 测试 |
 | 不负责的内容 · 游戏与运维 | 游戏规则、概率、时间语义、跨组件命名、日志与部署见《核心设计、日志与部署》§2.1、§3.1、§5.2、§5.3、§7.1、§8.4、§8.6、§8.8。 |
-| 不负责的内容 · 引擎 | 协议、操作依赖、配置校验、抽样、引擎错误码和测试见《C++ 引擎》§1.2、§3.7、§4.1、§6.1、§8.1、§11.2、§12.1。 |
+| 不负责的内容 · 引擎 | 协议、操作依赖、配置校验、抽样、引擎错误码和测试见《C++ 引擎》§1.2、§3.7、§4.1、§6.1、§8.1、§11.2、§12.1–12.3。 |
 | 不负责的内容 · 数据 | 数据库、静态 JSON、卡片编号和图片生成校验见《SQL 与数据架构》§2.1、§5.1、§7.1、§8.2。 |
 
 ## 目录
@@ -96,7 +96,14 @@ bot/
 │   └── inudoge.js
 ├── services/
 │   ├── engineRunner.js
+│   ├── engineProtocol.js
+│   ├── logger.js
 │   └── permissionService.js
+├── presentation/
+│   ├── cardMessage.js
+│   ├── profileMessage.js
+│   ├── formatters.js
+│   └── errorMessages.js
 └── components/
     └── inventoryPagination.js
 ```
@@ -108,13 +115,21 @@ bot/
 | `config/` | 校验环境变量并集中定义常量 |
 | `commands/draw.js` | 处理每日抽卡 |
 | `commands/inudoge.js` | 处理个人资料和背包子命令 |
-| `services/engineRunner.js` | 管理引擎进程与协议边界 |
+| `services/engineRunner.js` | 引擎唯一调用入口，管理队列、进程、超时、输入输出流、退出与清理 |
+| `services/engineProtocol.js` | 校验响应版本、操作名、结果字段和特定错误的附加字段 |
+| `services/logger.js` | 记录请求和脱敏后的内部诊断 |
 | `services/permissionService.js` | 检查服务器与交互归属 |
-| `components/inventoryPagination.js` | 编解码按钮标识、生成翻页按钮并按消息 ID 防止并发更新 |
+| `presentation/cardMessage.js` | 为抽卡、当日结果和背包构建卡片消息及附件 |
+| `presentation/profileMessage.js` | 根据引擎返回的统计值构建个人资料消息 |
+| `presentation/formatters.js` | 格式化日期时间与概率 |
+| `presentation/errorMessages.js` | 管理面向玩家的错误提示和兜底文案 |
+| `components/inventoryPagination.js` | 生成翻页按钮，从按钮标识还原查询条件，按消息 ID 防止并发更新 |
 
 <a id="bot-2-2"></a>
 
 ### 2.2 依赖与脚本（Dependencies and Scripts）
+
+`bot/` 是 npm 包根目录（Package Root）。在该目录下安装依赖并执行以下脚本。
 
 - `package.json` 应当固定 Node.js 主版本，声明运行时依赖 `discord.js` 和 `dotenv`。
 - 仓库必须保留 `package-lock.json`，生产安装必须使用锁定的依赖版本。
@@ -124,7 +139,7 @@ bot/
 | --- | --- |
 | `npm start` | 启动 Bot |
 | `npm run deploy-commands` | 注册或更新目标服务器的命令 |
-| `npm test` | 执行 Bot 测试 |
+| `npm test` | 显式定位仓库根目录下的 `tests/bot/`，执行 §10.2 和 §10.3 的测试 |
 | `npm run lint` | 按 `eslint.config.js` 检查代码 |
 
 <a id="bot-2-3"></a>
@@ -155,7 +170,9 @@ npm run deploy-commands
 
 ### 3.1 环境变量（`env.js`）
 
-生产服务从 `EnvironmentFile=/etc/inudoge.env` 取得环境变量，文件权限见《核心设计、日志与部署》§8.2。
+本地手动调试时，`bot/config/env.js` 使用 `dotenv` 显式加载仓库根目录下的 `local/.env`。`DATA_DIR`、`DB_PATH` 和 `MIGRATION_DIR` 均取绝对路径（Absolute Paths），见《核心设计、日志与部署》§4.3、§4.6。
+
+生产服务由 systemd 通过 `EnvironmentFile=/etc/inudoge.env` 注入环境变量，不加载 `local/.env`。文件权限见《核心设计、日志与部署》§8.2。
 
 | 环境变量 | 示例值或来源 | 用途 |
 | --- | --- | --- |
@@ -201,7 +218,7 @@ npm run deploy-commands
 
 ### 4.1 调用入口与环境白名单（`engineRunner.js`）
 
-- 所有命令和组件必须经 `services/engineRunner.js` 调用引擎，禁止自行执行 `ENGINE_BIN`。
+- `services/engineRunner.js` 是命令和组件调用引擎的唯一入口，禁止自行执行 `ENGINE_BIN`。
 - 命令只提供 `action` 及操作参数，运行器必须统一注入 `PROTOCOL_VERSION`。
 - 运行器必须使用 `spawn()` 或 `execFile()` 直接启动可执行文件，禁止通过 shell 拼接命令或用户输入。
 - 子进程环境必须通过白名单（allowlist）逐项构造，仅传 `DATA_DIR`、`DB_PATH` 和 `MIGRATION_DIR`，见《C++ 引擎》§2.3。
@@ -227,12 +244,12 @@ const child = spawn(env.ENGINE_BIN, [], {
 
 ### 4.2 进程生命周期（Process Lifecycle）
 
-1. 接收命令参数，注入协议版本，按 §4.6 获取进程名额。
+1. `engineRunner.js` 接收调用参数，注入协议版本，按 §4.6 获取进程名额。
 2. 启动引擎并设置计时器，监听子进程的启动错误、输出、退出状态和流关闭事件。
 3. 在写入或关闭输入前，为 `child.stdin` 单独注册 `error` 事件监听器。
 4. 通过 `stdin` 写入一个 UTF-8 JSON 请求并关闭输入，同时按 §3.2 的大小限制收集 `stdout` 和 `stderr`。
 5. 等待子进程结束和输出流关闭，先检查超时、输入错误、输出限制与退出状态。
-6. 仅在进程和输入输出均正常时解析 `stdout`，按 §4.4 校验响应。
+6. 仅在进程和输入输出均正常时，将完整的 `stdout` 和请求的 `action` 交给 `engineProtocol.js`，按 §4.4 解析并校验响应。
 7. 返回已验证的响应或 §4.5 的 Bot 调用错误。
 8. 在统一清理路径中取消计时器，确保每个已获取的名额只释放一次，随后调度排队请求。
 
@@ -262,14 +279,14 @@ function sendRequest(child, request, failOnce) {
 ### 4.3 超时处理（Timeout）
 
 - 引擎执行时限必须大于 SQLite 锁等待时限，当前分别为 8,000 毫秒和 5,000 毫秒，连接设置见《SQL 与数据架构》§2.6。
-- 超时后必须标记 `ENGINE_TIMEOUT`、终止子进程并丢弃该次调用的输出，禁止再解析迟到的响应。
+- 超时后 `engineRunner.js` 必须标记 `ENGINE_TIMEOUT`、终止子进程并丢弃该次调用的输出，禁止再解析迟到的响应。
 - 运行器必须确认子进程已结束后再释放名额，禁止将发出终止信号等同于进程已经退出。
 
 <a id="bot-4-4"></a>
 
 ### 4.4 协议校验（Protocol Validation）
 
-引擎公共字段和各操作结果见《C++ 引擎》§3.7、§4.1、§4.2、§4.3。Bot 必须按以下顺序检查。
+协议版本、响应字段和各操作结果见《C++ 引擎》§3.6、§3.7、§4.1–4.3。`engineRunner.js` 先检查第 1 项。通过后，`services/engineProtocol.js` 依次检查第 2 至 5 项，再根据 `ok` 检查第 6 或第 7 项。
 
 | 顺序 | 检查对象 | 通过条件 |
 | ---: | --- | --- |
@@ -293,6 +310,8 @@ function sendRequest(child, request, failOnce) {
 
 ### 4.5 调用结果分类（Failure Handling）
 
+`engineRunner.js` 先判定队列、超时和进程错误。退出码为 `0` 仍须通过 §4.4 的协议校验，才能按 `ok` 区分成功和引擎已处理的错误，见《C++ 引擎》§3.5。
+
 | 结果 | 判定条件 | Bot 处理 |
 | --- | --- | --- |
 | 引擎成功 | 协议合法且 `ok` 为 `true` | 交给对应命令展示 |
@@ -306,7 +325,7 @@ function sendRequest(child, request, failOnce) {
 
 ### 4.6 进程与输出限制（Process Limits）
 
-1. 正在运行的进程数低于 `MAX_ENGINE_PROCESSES` 时，立即执行请求。
+1. 正在运行的进程数低于 `MAX_ENGINE_PROCESSES` 时，`engineRunner.js` 立即执行请求。
 2. 所有名额均已占用且排队数低于 `MAX_ENGINE_QUEUE` 时，等待可用名额。
 3. 等待队列已满时，返回 `ENGINE_BUSY`。
 
@@ -326,7 +345,7 @@ function sendRequest(child, request, failOnce) {
 
 1. 检查服务器权限，以当前交互发起人的字符串 ID 作为 `user_id`。
 2. 调用并等待 `deferReply()`，随后通过 `engineRunner({ action: "draw", user_id })` 请求抽卡。
-3. 对已验证的结果按下表选择展示方式，调用 `editReply()` 完成回复。
+3. `commands/draw.js` 按下表处理已验证的结果。新抽卡与当日结果均由 `presentation/cardMessage.js` 构建卡片和附件，命令调用 `editReply()` 完成回复。
 
 | 结果 | 使用的字段 | 玩家看到的内容 |
 | --- | --- | --- |
@@ -336,7 +355,7 @@ function sendRequest(child, request, failOnce) {
 
 - 当日重复请求必须用 `today_card` 复用 §6 的卡片展示逻辑，禁止再次调用抽卡操作。
 - 当日响应没有提供的新卡标记和累计抽数禁止自行推断。
-- Bot 必须将 `next_draw_at` 转为整秒 Unix 时间戳，同时渲染 `<t:unix:F>` 和 `<t:unix:R>`，禁止用毫秒值或本机时区重新计算重置时间。
+- `presentation/formatters.js` 必须将 `next_draw_at` 转为整秒 Unix 时间戳，同时渲染 `<t:unix:F>` 和 `<t:unix:R>`，禁止用毫秒值或本机时区重新计算重置时间。
 
 以下示例使用《C++ 引擎》§4.1 返回的 `2026-08-16T09:00:00Z`，对应 Unix 秒值 `1786870800`。
 
@@ -353,7 +372,7 @@ const nextDraw = '下次可抽卡时间为 <t:' + unix + ':F>（<t:' + unix + ':
 
 1. 检查服务器权限，若指定可选参数 `user`，读取目标用户的 ID，否则使用发起人 ID。
 2. 等待 `deferReply()`，随后调用 `engineRunner({ action: "profile", user_id })`。
-3. 成功时按下表展示 `stats`，失败时使用 §9.1 的文案，通过 `editReply()` 完成回复。
+3. 成功时由 `presentation/profileMessage.js` 按下表展示 `stats`，失败时使用 §9.1 的文案。`commands/inudoge.js` 调用 `editReply()` 完成回复。
 
 | 展示项 | 引擎字段 |
 | --- | --- |
@@ -366,7 +385,7 @@ const nextDraw = '下次可抽卡时间为 <t:' + unix + ':F>（<t:' + unix + ':
 
 - 统计值必须直接取自引擎，禁止根据总抽数、当前卡池或本地时间重新推导，见《C++ 引擎》§4.2。
 - 未建档时必须展示引擎返回的基础 UR 概率，禁止因累计抽数为零而将概率改成零。
-- 展示概率时必须把整数万分比（basis points，bp）格式化为百分数，去掉末尾多余的零。
+- `profileMessage.js` 必须通过 `formatters.js` 把整数万分比（basis points，bp）格式化为百分数，去掉末尾多余的零。
 
 | 引擎返回值 | `0` | `1` | `200` | `250` | `10000` |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -395,7 +414,7 @@ function formatRateBp(bp) {
 2. 玩家提供 `series` 时，调用引擎前必须先用 `^[a-z0-9_-]{1,32}$` 校验。不匹配时必须以 `editReply()` 公开回复「系列标识格式不正确。」并结束，禁止调用引擎。
 3. 将初始 `page` 设为 `1`，根据玩家选择的排序键确定方向。未选择排序键时使用 `obtained`。
 4. 通过 `engineRunner` 发送 `inventory` 请求，显式传入页码、每页条数、排序键、排序方向和已选择的筛选条件。
-5. 以 `editReply()` 公开展示 §6.1 的单张卡片和 §7.2 的按钮。空结果只显示提示，失败时按 §9.1 回复。
+5. `commands/inudoge.js` 以 `editReply()` 公开展示 `cardMessage.js` 构建的单张卡片（§6.1）和 `inventoryPagination.js` 生成的按钮（§7.2）。空结果只显示提示，失败时按 §9.1 回复。
 
 | `sort` | 显式发送的 `order` | 展示顺序 |
 | --- | --- | --- |
@@ -407,7 +426,7 @@ function formatRateBp(bp) {
 - 未选择的筛选字段必须省略，禁止向引擎发送空字符串、`null` 或表示未筛选的占位符。
 - 格式合法但不存在的系列必须按空结果显示，提示见 §6.1。
 - `order` 必须由 Bot 按上表设置，斜杠命令只提供本节列出的三个可选参数。
-- 筛选、排序、总条数、总页数与分页必须由引擎计算，接口见《C++ 引擎》§4.3、§10.2、§10.3。
+- 筛选、排序、总条数、总页数与分页必须由引擎计算，接口见《C++ 引擎》§4.3、§10.1–10.3。
 
 下例是查询第 4 张卡时，运行器注入协议版本后发给引擎的请求，对应 §7.1 的「下一张」按钮。
 
@@ -434,6 +453,8 @@ function formatRateBp(bp) {
 <a id="bot-6-1"></a>
 
 ### 6.1 卡片消息（Embed）
+
+抽卡、当日结果和背包共用 `presentation/cardMessage.js`。日期时间由 `presentation/formatters.js` 格式化。展示层只构建消息内容，交互确认和回复由对应命令或翻页组件负责。
 
 - 抽卡、当日结果和背包必须优先展示 `display_name`，字段缺省时使用 `name`。
 - 消息标题必须包含稀有度和展示名，系列取自 `series`。
@@ -468,7 +489,7 @@ function formatRateBp(bp) {
 
 ### 6.2 卡图附件（Card Image Attachment）
 
-1. 从经过校验的卡片对象读取 `id` 和本地绝对路径 `image_path`。
+1. `cardMessage.js` 从经过校验的卡片对象读取 `id` 和本地绝对路径 `image_path`。
 2. 核对卡片编号与小写扩展名，生成安全附件名 `card_<card_id>.<ext>`。
 3. 使用 `AttachmentBuilder` 指定本地图片和安全附件名。
 4. 将附件加入消息的 `files`，将嵌入图片地址设为使用相同附件名的 `attachment://` 地址。
@@ -503,7 +524,7 @@ function cardMessage(card, color) {
 
 ### 6.3 稀有度颜色（Rarity Colors）
 
-颜色必须统一保存在 `config/constants.js`，同一稀有度在抽卡、取回当日结果和逐张浏览背包时必须使用相同颜色。
+`cardMessage.js` 使用统一保存在 `config/constants.js` 的颜色。同一稀有度在抽卡、取回当日结果和逐张浏览背包时必须使用相同颜色。
 
 | 稀有度 | N | R | SR | SSR | UR |
 | --- | --- | --- | --- | --- | --- |
@@ -573,7 +594,7 @@ function cardMessage(card, color) {
 
 ### 7.3 按钮交互（Button Interactions）
 
-通过 §8.1 的服务器检查后，按以下顺序处理每次背包按钮交互。
+通过 §8.1 的服务器检查后，`components/inventoryPagination.js` 从按钮标识还原查询条件，按消息 ID 防止并发更新，并按以下顺序处理交互。
 
 1. 按 §7.1 解析并校验 `customId`。格式错误时必须按 `ENGINE_PROTOCOL_ERROR` 公开回复并结束，禁止调用引擎。
 2. 按 §8.2 比较点击者 ID 与背包所有者 ID。不一致时只向点击者本人回复权限提示并结束。
@@ -589,7 +610,7 @@ function cardMessage(card, color) {
 - 翻页返回空结果时必须同时清空旧嵌入、附件和按钮。
 - 原消息编辑失败时必须记录脱敏诊断，禁止另发一条背包消息替代它。
 
-下例在交互已确认且引擎响应已通过校验后调用。`color` 为 §6.3 中当前稀有度的颜色，`components` 为按 §7.2 生成的按钮行数组。
+下例在交互已确认且引擎响应已通过校验后调用。示例展开了 `formatters.js` 的日期转换，卡片与附件复用 `cardMessage.js`。`color` 为 §6.3 中当前稀有度的颜色，`components` 为按 §7.2 生成的按钮行数组。
 
 ```js
 async function editInventory(interaction, result, color, components) {
@@ -652,7 +673,7 @@ async function editInventory(interaction, result, color, components) {
 
 ### 9.1 错误码与用户文案（Error Messages）
 
-引擎错误码定义见《C++ 引擎》§11.2，Bot 调用错误见本文 §4.5。下表包含完整映射，运维相关错误也提供兜底提示。
+引擎错误码定义见《C++ 引擎》§11.2，Bot 调用错误见本文 §4.5。`presentation/errorMessages.js` 按下表管理玩家文案，运维相关错误也提供兜底提示。命令和翻页组件负责发送提示并控制可见性。
 
 | 来源 | 错误码 | 玩家提示 |
 | --- | --- | --- |
@@ -690,6 +711,8 @@ async function editInventory(interaction, result, color, components) {
 
 ### 9.2 内部诊断（Internal Diagnostics）
 
+`services/logger.js` 负责记录请求并对内部诊断信息脱敏。诊断内容不得用作玩家提示。
+
 | 记录范围 | 字段或内容 |
 | --- | --- |
 | 每次请求 | 必须按《核心设计、日志与部署》§7.1 记录请求字段 |
@@ -711,6 +734,10 @@ async function editInventory(interaction, result, color, components) {
 
 ### 10.1 测试边界（Test Scope）
 
+在 `bot/` 执行 `npm test`。`bot/package.json` 的测试脚本必须显式指定 `../tests/bot/` 下的测试文件，使用 `node:test` 运行，见《核心设计、日志与部署》§11.3、§11.6。
+
+测试文件位于 npm 包外，须从测试文件所在位置核对模块格式（Module Format）和依赖解析（Dependency Resolution）。不能假定 `bot/package.json` 的模块设置适用于测试文件，测试也应避免直接导入仅在 `bot/node_modules/` 可见的包。
+
 - `tests/bot/` 应当使用模拟的 `engineRunner`、子进程和 Discord 交互对象，禁止依赖生产数据库或真实令牌。
 - 测试必须验证调用顺序、请求内容、响应处理和玩家可见结果。
 - 稀有度概率、UR 保底、选卡和数据库事务由引擎测试覆盖，见《C++ 引擎》§12.1、§12.2。
@@ -718,6 +745,8 @@ async function editInventory(interaction, result, color, components) {
 <a id="bot-10-2"></a>
 
 ### 10.2 引擎调用与错误测试（Engine Integration Tests）
+
+用模拟子进程验证 `engineRunner.js` 的调度与清理，用响应样例验证 `engineProtocol.js` 的校验顺序，并分别核对 `errorMessages.js` 的玩家文案和 `logger.js` 的脱敏记录。
 
 | 场景 | 必须验证的结果 |
 | --- | --- |
@@ -742,6 +771,8 @@ async function editInventory(interaction, result, color, components) {
 <a id="bot-10-3"></a>
 
 ### 10.3 命令与交互测试（Command and Interaction Tests）
+
+用模拟交互验证命令与 `inventoryPagination.js` 的确认和回复顺序，核对 `cardMessage.js`、`profileMessage.js` 和 `formatters.js` 生成的展示内容。
 
 | 场景 | 必须验证的结果 |
 | --- | --- |

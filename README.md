@@ -7,7 +7,7 @@
 ## 从哪里开始
 
 - 开发规则见 [AGENTS.md](AGENTS.md)，进度和下一步见 [PROJECT_STATE.md](PROJECT_STATE.md)。
-- [INDEX.md](INDEX.md) 按任务定位四份设计原文。[待修订清单](docs/DESIGN_CHANGE_SUMMARY.md) 记录已确认的目录调整及原文差异。
+- [INDEX.md](INDEX.md) 按任务定位四份设计原文。
 - 本地工作副本可以使用任意目录名。命令和相对路径均以包含本文件的目录为根。
 
 | 路径 | 职责 |

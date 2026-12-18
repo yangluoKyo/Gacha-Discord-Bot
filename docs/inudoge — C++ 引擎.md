@@ -4,8 +4,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 2026.12.17 |
-| 最后更新 | 2026-12-17 |
+| 文档版本 | 2026.12.18 |
+| 最后更新 | 2026-12-18 |
 | 协议版本 | `protocol_version` 为 `1`，与文档版本和数据库结构版本分别管理 |
 | 本文档负责 | 引擎构建与运行配置、进程通信、五个操作（action）的接口、校验顺序、执行流程、错误码与测试 |
 | 不负责的内容 · 共享规则 | 游戏规则、概率模型、时间语义、命名和术语见《核心设计、日志与部署》§2.1、§3.1、§5.2、§5.3、§5.4。 |
@@ -48,6 +48,8 @@
   - [5.9 随机抽样（`rng.cpp`）](#engine-5-9)
   - [5.10 游戏时间（`game_time.cpp`）](#engine-5-10)
   - [5.11 操作模块（`actions/`）](#engine-5-11)
+  - [5.12 迁移编排（`migration.cpp`）](#engine-5-12)
+  - [5.13 概率计算（`probability.cpp`）](#engine-5-13)
 - [6 校验规则（Validation）](#engine-6)
   - [6.1 请求校验（Request Validation）](#engine-6-1)
   - [6.2 游戏设置校验（`settings.json`）](#engine-6-2)
@@ -138,16 +140,17 @@
 | --- | --- |
 | 语言与构建 | C++20，使用 `engine/CMakeLists.txt` 和 CMake |
 | SQLite | 链接系统提供的 `sqlite3` 库 |
-| JSON | 随仓库提供单头文件版 `nlohmann/json`，路径为 `engine/include/json.hpp` |
+| JSON | 单头文件版 `engine/third_party/nlohmann/json.hpp` 与同目录的 `LICENSE` 随仓库保留 |
 | 可执行文件 | 生产安装路径为 `/opt/inudoge/bin/inudoge-engine`，调用方使用 `ENGINE_BIN` 定位 |
 | 目标结构版本 | 编译时内置整数常量 `EXPECTED_SCHEMA_VERSION`，见 §6.6 |
 
-在已声明 `inudoge_engine` 目标的 CMake 配置中链接 SQLite。
+CMake 从 `engine/include/` 查找自有头文件（Header Files），从 `engine/third_party/` 解析 `nlohmann/json.hpp`。由 `engine/CMakeLists.txt` 组织以下构建目标（Build Targets）。
 
-```cmake
-find_package(SQLite3 REQUIRED)
-target_link_libraries(inudoge_engine PRIVATE SQLite::SQLite3)
-```
+| 目标 | 内容与链接关系 |
+| --- | --- |
+| `inudoge_core` | 核心静态库（Static Library），包含 §5.1 中除 `main.cpp` 外的引擎实现。通过 CMake 的 `SQLite::SQLite3` 链接系统 SQLite |
+| `inudoge_engine` | 正式可执行目标（Executable Target），编译 `main.cpp` 并链接 `inudoge_core`。将 `OUTPUT_NAME` 设为 `inudoge-engine`，与生产安装名一致 |
+| `inudoge_engine_tests` | 单元测试目标（Unit Test Target），链接 `inudoge_core`，不包含正式 `main.cpp`。测试目录与运行方式见 §12.1 |
 
 从仓库根目录构建发布版本（Release）。
 
@@ -756,6 +759,7 @@ printf '%s\n' '{"protocol_version":1,"action":"health"}' | \
 
 **备注**
 
+- `actions/migrate.cpp` 只处理请求与响应，委托 §5.12 编排迁移，由 §5.6 执行底层数据库操作。
 - 版本表初始化、历史校验和核对、逐版本提交及重建表时的外键处理必须遵循《SQL 与数据架构》§4.1、§4.3、§4.4。
 - 迁移失败时必须回滚尚未提交的事务并停止执行其余迁移，禁止自动降级或覆盖历史校验和。
 - `schema_version` 必须返回最终版本，`applied_count` 必须只统计本次已应用的版本数，无待执行迁移时为 `0`。
@@ -775,17 +779,33 @@ printf '%s\n' '{"protocol_version":1,"action":"health"}' | \
 engine/
 ├── CMakeLists.txt
 ├── include/
-│   ├── json.hpp
 │   ├── models.h
-│   └── errors.h
+│   ├── errors.h
+│   ├── actions.h
+│   ├── parser.h
+│   ├── normalize.h
+│   ├── validator.h
+│   ├── db.h
+│   ├── migration.h
+│   ├── card_repository.h
+│   ├── pool.h
+│   ├── probability.h
+│   ├── rng.h
+│   └── game_time.h
+├── third_party/
+│   └── nlohmann/
+│       ├── json.hpp
+│       └── LICENSE
 ├── src/
 │   ├── main.cpp
 │   ├── parser.cpp
 │   ├── normalize.cpp
 │   ├── validator.cpp
 │   ├── db.cpp
+│   ├── migration.cpp
 │   ├── card_repository.cpp
 │   ├── pool.cpp
+│   ├── probability.cpp
 │   ├── rng.cpp
 │   ├── game_time.cpp
 │   └── actions/
@@ -799,11 +819,15 @@ engine/
 
 每个操作对应 `engine/src/actions/<action>.cpp`，迁移文件布局见《SQL 与数据架构》§4.2。
 
+`models.h`、`errors.h` 分别提供共享类型与错误定义，`actions.h` 声明五个操作的入口。其余模块通过同名头文件（Header Files）只暴露跨文件接口（Interfaces），私有辅助函数保留在对应的实现文件中。
+
 <a id="engine-5-2"></a>
 
 ### 5.2 进程入口（`main.cpp`）
 
 读取输入 → 解析 → 规范化 → 按优先级校验 → 分派操作 → 输出响应。
+
+`main.cpp` 依次使用 `parser.h`、`normalize.h`、`validator.h` 声明的接口，并经 `actions.h` 分派。
 
 - 入口必须只组织调用与响应，禁止在此实现抽卡、统计或数据库逻辑。
 - 最外层必须捕获未处理异常，能够可靠生成响应时返回 `INTERNAL_ERROR`，否则按 §11.3 退出。
@@ -812,13 +836,15 @@ engine/
 
 ### 5.3 请求解析（`parser.cpp`）
 
-- 解析器必须读取协议版本、操作及实际提供的字段，构造内部 `Command`。
+- `parser.cpp` 通过 `parser.h` 提供解析接口，必须读取协议版本、操作及实际提供的字段，构造内部 `Command`。
 - 解析器必须保留原始字段名、类型和是否出现的信息，以便区分缺失值、错误类型和未知字段。
 - 解析器禁止填充业务默认值或抢先返回低优先级字段错误。
 
 <a id="engine-5-4"></a>
 
 ### 5.4 参数规范化（`normalize.cpp`）
+
+`normalize.h` 声明参数规范化（Normalization）入口，转换规则由 `normalize.cpp` 实现。
 
 | 输入 | 处理 |
 | --- | --- |
@@ -834,7 +860,7 @@ engine/
 
 ### 5.5 校验器（`validator.cpp`）
 
-- 校验器必须按 §6.1 检查请求，并按 §1.2 选择操作实际依赖的校验项。
+- `validator.cpp` 通过 `validator.h` 提供校验接口，必须按 §6.1 检查请求，并按 §1.2 选择操作实际依赖的校验项。
 - 校验器禁止执行抽卡或自动修复非法配置。
 - 只有完成筛选并计算总页数后才能判断页码是否越界，见 §10.3。
 
@@ -842,8 +868,8 @@ engine/
 
 ### 5.6 数据库访问（`db.cpp`）
 
-- `db.cpp` 必须统一封装数据库打开与创建、连接设置、预处理语句、事务、迁移执行和版本表的初始化、查询与更新。
-- 操作模块必须通过 `db.cpp` 访问数据库，禁止直接调用底层 SQLite API。
+- `db.cpp` 通过 `db.h` 统一封装数据库打开与创建、连接设置、预处理语句、事务（Transaction）、SQL 执行和版本表的初始化、查询与更新。
+- 操作模块和 `migration.cpp` 必须通过 `db.cpp` 访问数据库，禁止直接调用底层 SQLite API。迁移文件扫描、校验和（Checksum）核对及执行顺序由 §5.12 负责，见《SQL 与数据架构》§4.1–4.5。
 - 引擎必须通过 `sqlite3_open_v2()` 打开 `DB_PATH`，只有 `migrate` 可以使用 `SQLITE_OPEN_CREATE`。
 
 | 操作 | 打开方式 | 文件缺失时 |
@@ -875,13 +901,13 @@ engine/
 
 - 必须将读取 `DATA_DIR/config/settings.json` 与读取 `DATA_DIR/config/pool.json` 分开，允许 `profile` 单独获取游戏设置。
 - 构建卡池时必须只合并启用系列中的卡片，并按稀有度分组。
-- 运行时配置来源见《核心设计、日志与部署》§4.4。
+- 运行时配置来源和环境隔离见《核心设计、日志与部署》§4.4、§4.6。
 
 <a id="engine-5-9"></a>
 
 ### 5.9 随机抽样（`rng.cpp`）
 
-`rng.cpp` 负责稀有度抽取和同稀有度内的加权选卡，使用 §8 的均匀整数接口。
+`rng.cpp` 通过 `rng.h` 提供均匀随机整数与抽样（Sampling）接口，使用 §5.13 算出的概率完成稀有度抽取和同档加权选卡。保底与可达概率计算见 §5.13。
 
 <a id="engine-5-10"></a>
 
@@ -893,7 +919,7 @@ engine/
 
 ### 5.11 操作模块（`actions/`）
 
-每个模块接收通过解析、规范化和校验的 `Command`，调用对应模块并生成 §4 的响应。
+`actions.h` 统一声明下列五个操作。每个模块接收通过解析、规范化和校验的 `Command`，调用对应模块并生成 §4 的响应。
 
 | 源文件 | 组织的工作 |
 | --- | --- |
@@ -901,7 +927,25 @@ engine/
 | `profile.cpp` | 玩家统计与当前抽卡状态 |
 | `inventory.cpp` | 卡片解析、筛选、排序与分页 |
 | `health.cpp` | 组织写权限探测、卡片引用等八项检查，汇总版本和检查结果，选择首个失败码 |
-| `migrate.cpp` | 核对迁移历史、应用待执行版本并报告结果 |
+| `migrate.cpp` | 接收迁移请求，调用 §5.12 并按 §4.5 返回响应 |
+
+<a id="engine-5-12"></a>
+
+### 5.12 迁移编排（`migration.cpp`）
+
+`migration.h` 声明迁移入口。`migration.cpp` 扫描 `MIGRATION_DIR`，按《SQL 与数据架构》§4.3 核对目标版本、已执行文件与校验和（Checksum），按数字版本升序编排待执行迁移。每个版本通过 §5.6 的接口在独立事务内执行，结构变更与版本记录一并提交，失败时按《SQL 与数据架构》§4.4 停止并保留先前已提交的版本。只有显式 `migrate` 可触发建库或升级。
+
+<a id="engine-5-13"></a>
+
+### 5.13 概率计算（`probability.cpp`）
+
+`probability.cpp` 通过 `probability.h` 提供确定性计算（Deterministic Computation），不消耗随机数。
+
+| 调用方 | 使用方式 |
+| --- | --- |
+| `draw` | 按 §8.2 计算抽前的 `ur_rate_bp` 和更新连续次数后的 `next_ur_rate_bp` |
+| `profile` | 已建档时按当前连续次数计算 `current_ur_rate_bp`。未建档时按 §4.2 直接返回配置中的基础值，即使门槛为零也不套用加成 |
+| 启用卡池校验 | 按 §6.5 求在任一可达保底状态下概率大于零的稀有度集合，供新抽卡和 `health` 共用 |
 
 <a id="engine-6"></a>
 
@@ -1000,7 +1044,7 @@ engine/
 ### 6.5 启用卡池校验（Active Pool Validation）
 
 1. 汇总所有已启用系列的卡片。没有任何启用卡片时，返回 `POOL_EMPTY`。
-2. 根据设置求出在**至少一种可达保底状态**下概率大于零的全部稀有度。
+2. 调用 §5.13 的 `probability.cpp`，根据设置求出在**至少一种可达保底状态**下概率大于零的全部稀有度。
 3. 逐一检查这些稀有度。任何一档缺少启用卡片时，返回 `POOL_INVALID`。
 4. 在新抽卡的写事务内，只有卡池及 §6.4 要求的图片检查全部通过后才能开始抽样。
 
@@ -1024,7 +1068,7 @@ engine/
 
 - 创建缺失的数据库或初始化版本表必须通过 `migrate` 执行。
 - 数据库无法打开时必须按 `DB_ERROR` 处理，禁止把无法读取的版本当作版本 `0`。
-- 迁移文件校验与执行顺序见《SQL 与数据架构》§4.3、§4.4。
+- 业务操作和 `health` 仅通过 §5.6 查询结构版本，不触发 §5.12。`migrate` 的迁移文件校验与执行顺序见《SQL 与数据架构》§4.3、§4.4。
 
 <a id="engine-7"></a>
 
@@ -1062,7 +1106,7 @@ engine/
 
 稀有度概率与同档卡片权重的职责见《核心设计、日志与部署》§3.1、§3.3。引擎按以下步骤实现第一阶段抽取。
 
-1. 按 §8.2 得到本次抽卡的整数 `ur_rate_bp`。
+1. 由 `probability.cpp` 按 §8.2 得到本次抽卡的整数 `ur_rate_bp`，交给 `rng.cpp` 抽样。
 2. 在 0 至 9999 中均匀抽取一个整数。若该整数严格小于 `ur_rate_bp`，选中 UR。
 3. 否则直接取 `rarity_rates_bp` 中 `N`、`R`、`SR`、`SSR` 的四个整数作为相对权重，按 §8.3 选出其中一档。
 4. 稀有度确定后，只在该档启用的卡片中按 §8.3 抽取一次具体卡片。
@@ -1075,7 +1119,7 @@ engine/
 
 保底公式、起始抽数及命中后重置规则见《核心设计、日志与部署》§2.3，非 UR 概率缩放见《核心设计、日志与部署》§3.2。
 
-- 必须使用抽卡前的 `non_ur_streak`、`rarity_rates_bp.UR` 和 `ur_pity` 中的 `start_after_misses`、`increase_per_miss_bp`、`max_rate_bp` 计算 `ur_rate_bp`。
+- `probability.cpp` 必须使用抽卡前的 `non_ur_streak`、`rarity_rates_bp.UR` 和 `ur_pity` 中的 `start_after_misses`、`increase_per_miss_bp`、`max_rate_bp` 计算 `ur_rate_bp`。
 - 计算必须全程使用整数，结果必须限制在 `max_rate_bp` 以内。
 - 计算加成前必须检查整数边界，禁止先让次数、乘积或加法溢出再限制上限。
 - 抽样、`draw.ur_rate_bp` 与 `draw_history.ur_rate_bp` 必须使用同一整数，存储约定见《SQL 与数据架构》§6.2。
@@ -1085,7 +1129,7 @@ engine/
 
 ### 8.3 加权抽样（Weighted Sampling）
 
-抽样器接收有确定顺序的候选项和权重，通过均匀整数与累积权重（cumulative weights）选出一个候选项。
+`rng.cpp` 的抽样器接收有确定顺序的候选项和权重，通过均匀整数与累积权重（cumulative weights）选出一个候选项。
 
 1. 非 UR 稀有度使用基础整数万分比，零权重项不占区间。卡片使用 §6.4 校验通过的整数 `weight`。
 2. 将各项权重相加，确认总权重大于零。
@@ -1109,6 +1153,8 @@ engine/
 <a id="engine-8-4"></a>
 
 ### 8.4 随机数接口与测试注入（RNG Interface and Test Injection）
+
+`rng.h` 和 `game_time.h` 分别提供随机数与时钟接口。§5.13 的计算可直接用指定的设置与连续次数验证。
 
 | 环境 | 随机数生成器（RNG） | 时钟 |
 | --- | --- | --- |
@@ -1135,7 +1181,7 @@ engine/
 3. 取得写事务后，才由 `game_time.cpp` 读取当前时刻并计算 `draw_day`，见《SQL 与数据架构》§3.1。
 4. 读取或创建玩家记录，比较 `last_draw_day` 与 `draw_day`。若当天已抽，按 §9.2 取回结果并结束请求，禁止继续执行下列步骤。
 5. 仅对新抽卡读取卡池与卡片清单，按 §6.3 至 §6.5 校验系列引用、完整元数据、启用卡池内的图片和可达稀有度覆盖。
-6. 使用抽卡前的连续未命中次数计算 `ur_rate_bp`，按 §8.1 确定稀有度并在该档选卡。
+6. `probability.cpp` 使用抽卡前的连续未命中次数计算 `ur_rate_bp`，`rng.cpp` 按 §8.1 确定稀有度并在该档选卡。
 7. 更新玩家统计、首次收藏和抽卡历史，按《SQL 与数据架构》§3.1 一并提交。
 8. 提交成功后，按 §4.1 返回卡片、是否首次获得、本次及下次 UR 万分比和更新后的统计。
 
@@ -1159,7 +1205,7 @@ engine/
 
 ## 10 背包查询（Inventory Query）
 
-本章说明引擎如何计算一页收藏及其总数，按钮状态和交互生命周期见《Discord.js》§7.1。
+本章说明引擎如何计算一页收藏及其总数，按钮状态和交互生命周期见《Discord.js》§7.2、§7.3。
 
 <a id="engine-10-1"></a>
 
@@ -1258,7 +1304,7 @@ engine/
 | 数据库 | `DB_ERROR` | 数据库打开、权限、连接、锁等待或业务事务失败 |
 | 内部 | `INTERNAL_ERROR` | 出现未分类的内部异常，但仍能生成可信的失败响应 |
 
-Bot 的进程错误和用户文案映射见《Discord.js》§4.5、§9.1，卡片生成工具的错误码见《SQL 与数据架构》§7.5。
+Bot 的响应校验、进程错误和用户文案映射见《Discord.js》§4.4、§4.5、§9.1，卡片生成工具的错误码见《SQL 与数据架构》§7.5。
 
 <a id="engine-11-3"></a>
 
@@ -1277,6 +1323,8 @@ Bot 的进程错误和用户文案映射见《Discord.js》§4.5、§9.1，卡�
 <a id="engine-12-1"></a>
 
 ### 12.1 单元测试（Unit Tests）
+
+从 `engine/CMakeLists.txt` 引入仓库级 `tests/engine_unit/`，为该目录指定独立构建目录（Binary Directory）。用 doctest 编写用例，由 CTest 运行 `inudoge_engine_tests`。该目标复用 §2.1 的核心静态库（Static Library），不链接正式 `main.cpp`。
 
 `tests/engine_unit/` 必须覆盖不依赖真实数据库的纯逻辑，边界测试必须使用 §8.4 的随机数和时钟替身。
 
@@ -1305,8 +1353,10 @@ Bot 的进程错误和用户文案映射见《Discord.js》§4.5、§9.1，卡�
 
 ### 12.2 集成测试（Integration Tests）
 
+使用 Python `subprocess` 启动实际的 `inudoge-engine` 进行黑盒集成测试（Black-box Integration Tests）。通过标准输入输出传递 §3 的请求与响应，使用临时 SQLite 数据库检查事务结果。需要指定时钟或随机数时只使用 §8.4 的测试注入方式，禁止向生产协议增加测试参数。
+
 - `tests/engine_integration/` 中每个测试必须独立准备临时 `DB_PATH`、`DATA_DIR` 和 `MIGRATION_DIR`，按场景提供配置、清单、图片与迁移文件。
-- 测试禁止访问生产数据，结束后必须清理临时环境。
+- 测试禁止访问生产数据，结束后必须清理临时环境。环境隔离与共享样例见《核心设计、日志与部署》§4.6、§11.6。
 - 所有操作必须覆盖成功和失败响应，检查协议版本、操作匹配、必填字段、类型、错误码完整性、退出码及标准输出与诊断分离。
 
 | 范围 | 必须验证的行为 |
@@ -1340,6 +1390,8 @@ Bot 的进程错误和用户文案映射见《Discord.js》§4.5、§9.1，卡�
 <a id="engine-12-3"></a>
 
 ### 12.3 统计分布测试（Chi-square Goodness-of-fit Test）
+
+§12.1 的边界用例可逐次指定随机整数和时刻。本节使用固定种子（Fixed Seed）驱动真实抽样器，以固定测试时刻复现实验，见 §8.4。
 
 卡方拟合优度检验（chi-square goodness-of-fit test）用于比较大量抽样的实际频数与理论频数，补充对单个区间边界的测试。
 

@@ -4,10 +4,10 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 2026.12.17 |
-| 最后更新 | 2026-12-17 |
+| 文档版本 | 2026.12.18 |
+| 最后更新 | 2026-12-18 |
 | 本文档负责 | 游戏规则、概率模型、共享术语、时间与命名、内容发布、日志与运维通知、权限、部署、备份恢复、验收与路线图 |
-| 不负责的内容 · 引擎 | 协议、操作、校验、错误码与引擎测试见《C++ 引擎》§3.7、§4.1、§6.1、§11.2、§12.1。 |
+| 不负责的内容 · 引擎 | 协议、操作、校验、错误码与引擎测试见《C++ 引擎》§3.7、§4.1、§6.1、§11.2、§12.1–12.3。 |
 | 不负责的内容 · 数据 | 表结构、事务、迁移、静态 JSON、编号和生成工具见《SQL 与数据架构》§2.1、§3.1、§4.1、§5.1、§7.1、§8.1。 |
 | 不负责的内容 · 交互 | 命令、卡片展示、分页、交互权限、用户提示与 Bot 测试见《Discord.js》§5.1、§6.1、§7.1、§8.1、§9.1、§10.1。 |
 
@@ -81,6 +81,8 @@
   - [11.2 引擎集成测试（Engine Integration Tests）](#core-11-2)
   - [11.3 交互测试（Bot Tests）](#core-11-3)
   - [11.4 部署演练（Deployment Rehearsal）](#core-11-4)
+  - [11.5 内容工具测试（Content Tool Tests）](#core-11-5)
+  - [11.6 测试入口与共享样例（Test Runner and Fixtures）](#core-11-6)
 
 <a id="core-1"></a>
 
@@ -198,7 +200,7 @@ u(s) = min(m, b + d × max(0, s − t + 1))
 2. 在该稀有度的全部启用卡片中按相对权重选一张。
 
 - 卡片权重必须只影响第二阶段，禁止用它改变稀有度概率。
-- 卡池必须为所有可达保底状态下可能出现的稀有度准备卡片，见《C++ 引擎》§6.5。
+- 卡池必须为所有可达保底状态下可能出现的稀有度准备卡片，见《C++ 引擎》§5.13、§6.5。
 
 <a id="core-3-2"></a>
 
@@ -357,7 +359,11 @@ inudoge/
 ├── deploy/
 │   ├── backup.sh
 │   ├── notify.sh
-│   └── check.sh
+│   ├── check.sh
+│   └── lib/
+│       ├── common.sh
+│       ├── engine.sh
+│       └── lock.sh
 └── systemd/
     ├── inudoge.service
     ├── inudoge-backup.service
@@ -475,7 +481,7 @@ inudoge/
 | 使用场景 | 数据位置与访问边界 |
 | --- | --- |
 | 本地开发（Development） | 在 Windows 与 WSL2 下手动调试。`local/db/` 存放开发库，`local/data/` 存放卡片和配置，`local/staging/` 用于本地暂存，`local/logs/` 存放日志。不得使用生产数据。 |
-| 自动化测试（Automated Testing） | 每个需要文件数据的用例使用独立临时目录，按需准备数据库、配置、卡片及迁移文件。不得读写手动调试副本或生产数据，见 §11.2 和《C++ 引擎》§12.2。 |
+| 自动化测试（Automated Testing） | 每个需要文件数据的用例使用独立临时目录，按需准备数据库、配置、卡片及迁移文件。不得读写手动调试副本或生产数据，见 §11.2、§11.5、§11.6 和《C++ 引擎》§12.2。 |
 | 生产暂存（Staging） | 按 §6.7 发布前执行 `health` 时，仅将 `DATA_DIR` 指向 `/var/lib/inudoge/staging/data`。`DB_PATH` 和 `MIGRATION_DIR` 保持生产值，以核对已有收藏和历史引用。 |
 | 生产运行（Production） | 服务使用 §4.2 的已安装程序与 §4.3 的生产路径。运行内容取自 `/var/lib/inudoge/data`，不读取暂存副本或本机调试数据。 |
 
@@ -628,6 +634,8 @@ draw_day = date_UTC(T − h 小时)
 
 以下目录操作以 `/var/lib/inudoge/` 为工作目录。管理员必须在第 1 步短暂持有 §8.9 的运维锁，第 2、3 步不持锁，第 4 步重新获取锁并持有到第 8 步结束，包括失败撤回和生成内容备份的时段。
 
+分段取锁与释放由 `lock.sh` 的共享函数处理。各次 `health` 通过 `engine.sh` 的调用与响应校验函数执行。内容备份沿用发布流程已持有的锁，见 §8.9。
+
 1. 获取锁，确认 `staging/` 与 `data/` 在同一文件系统。删除残留的 `staging/data/`，执行 `cp -a data staging/data`，完整复制生产内容。复制完成后，将 `backups/content/` 中当时最新的内容版本文件名写入 `staging/data.base`，再释放锁。
 2. 只在 `staging/data/` 内准备变更。新增或更新图片，按需编辑 `weight`、`display_name`、`config/pool.json` 或 `config/settings.json`。
 3. 从仓库根目录对每个改动系列运行下方生成命令。全局编号检查必须读取 `staging/data/cards/` 下的所有系列。仅调整配置时跳过生成，保留完整检查，见《SQL 与数据架构》§8.1、§8.5。
@@ -691,6 +699,7 @@ python3 tools/build_cards_json.py /var/lib/inudoge/staging/data/cards/dragonmaid
 - 标题和正文禁止包含凭据、环境文件内容或未脱敏的命令输出。
 - 通知脚本必须检查网络和 HTTP 结果，使用 [Discord webhook 的发送确认](https://docs.discord.com/developers/resources/webhook#execute-webhook) 判断请求是否成功。
 - 发送失败时必须只向 `journal` 写入脱敏诊断，禁止输出 webhook 地址或改变调用方的结果。
+- `notify.sh` 复用 `common.sh` 的通用错误处理。通知凭据仍只由 `notify.sh` 读取。`check.sh` 通过 `lock.sh` 非阻塞取锁，取得锁后通过 `engine.sh` 执行 `health`，按下述状态变化规则调用 `notify.sh`。
 
 **通知来源**
 
@@ -743,6 +752,7 @@ python3 tools/build_cards_json.py /var/lib/inudoge/staging/data/cards/dragonmaid
 | --- | --- | --- |
 | `/opt/inudoge/` 下的 `bot/`、`bin/`、`sql/`、`systemd/` | `root:root` | 读取，按需执行，禁止改写 |
 | `/opt/inudoge/deploy/` 下的 `backup.sh`、`notify.sh`、`check.sh` | `root:root`，仅供特权运维任务执行 | 禁止改写或以特权执行 |
+| `/opt/inudoge/deploy/lib/` 及所含共享脚本（Shared Scripts） | `root:root`，与调用脚本配套安装 | 禁止改写或替换 |
 | `/etc/systemd/system/` 下的主服务、备份服务与计时器、`inudoge-notify@.service`、`inudoge-check.service`、`inudoge-check.timer` | `root:root` | 禁止改写 |
 | `/var/lib/inudoge/`、`data/`、`staging/` | 管理员 | 读取和遍历，禁止替换子目录 |
 | `data/config/`、`data/cards/` 和 `staging/data/` 的内容 | 管理员 | 文件只读，目录可遍历，禁止改写 |
@@ -870,17 +880,26 @@ WantedBy=timers.target
 **程序组装与检查约定**
 
 - 必须将构建产物装入 `bin/inudoge-engine`，将仓库 `bot/`、`engine/sql/`、`deploy/systemd/` 分别装入版本目录的 `bot/`、`sql/`、`systemd/`。
-- 必须将 `backup.sh`、`notify.sh` 和 `check.sh` 一并装入该版本的 `deploy/`，设置 §8.2 的权限。
+- 将 `backup.sh`、`notify.sh`、`check.sh` 装入该版本的 `deploy/`，将配套的 `deploy/lib/common.sh`、`engine.sh`、`lock.sh` 装入同一版本的 `deploy/lib/`，按 §8.2 设置权限。
+- 已安装脚本必须按自身所在目录定位 `lib/`。切换后实际路径为 `/opt/inudoge/deploy/lib/`，禁止依赖当前工作目录或从管理员工作副本加载共享函数。
 - 必须在对应版本的 `bot/` 执行 `npm ci --omit=dev`，命令注册另按《Discord.js》§2.3 执行。
 - 安装与更新脚本必须通过 `sudo -u inudoge /usr/bin/env -i` 显式传入 `DB_PATH`、`MIGRATION_DIR`，执行 `health` 时另传 `DATA_DIR`，调用示例见《C++ 引擎》§2.3。
 - 所有运维调用必须检查退出状态、协议、操作名与 `ok=true`，失败时核对 `error_code` 及可用的 `checks`，见《C++ 引擎》§3.5、§4.4、§4.5。
 - 最终检查（final health）必须确认 `inudoge.service` 处于运行状态，并以运行账户对生产路径再执行一次完整 `health`。
 
+**共享函数与调用方**
+
+| 文件 | 职责与调用方 |
+| --- | --- |
+| `common.sh` | 安装、更新和运维脚本共用的路径、权限检查与错误处理，通知边界见 §7.2 |
+| `engine.sh` | 安装与更新调用 `migrate` 和 `health`。内容发布、定时检查、回滚及恢复调用 `health`。统一执行上述身份、路径与响应检查 |
+| `lock.sh` | 更新、备份、发布、恢复与定时检查共用的取锁、继承及释放逻辑。各调用方的等待方式见 §6.7、§7.2、§8.9 |
+
 **安装步骤**
 
 1. 检查并安装系统依赖，配置网络校时，执行 `sudo systemctl enable --now systemd-time-wait-sync.service`，确认时间同步。
 2. 创建 `inudoge` 用户和 §4.2 的必要目录，包括 `db/`、`logs/`、`staging/`、`backups/db/`、`backups/content/` 和 `monitor/`。由管理员配置 `/etc/inudoge.env` 和 `/etc/inudoge-admin.env`，按 §8.2 设置权限。禁止预先创建空的生产 `data/` 来代替内容准备。
-3. 构建 C++ 引擎并运行全部测试，在 `/opt/inudoge/` 组装完整程序及 `backup.sh`、`notify.sh`、`check.sh`。
+3. 构建 C++ 引擎并运行 §11.6 的全部本地自动化测试，在 `/opt/inudoge/` 按上述约定组装完整程序、运维脚本及配套的 `deploy/lib/`。
 4. 从 `/opt/inudoge/systemd/` 安装 §8.3 的六个单元，包括 `inudoge-notify@.service`、`inudoge-check.service`、`inudoge-check.timer`，执行 `sudo systemctl daemon-reload`。
 5. 已有数据库时先按 §8.9 做迁移前备份。以 `inudoge` 身份执行 `migrate`，数据库不存在时由该操作建库。
 6. 在 `staging/data/` 准备完整的 `cards/` 和 `config/`，仅用仓库模板补齐缺失配置。运行卡片生成工具，以运行账户对暂存内容和已迁移的数据库执行 `health`，见《SQL 与数据架构》§8.1 和《C++ 引擎》§2.3。
@@ -915,12 +934,12 @@ sudo systemctl stop inudoge.service
 更新前必须记录已部署版本和拉取前的 Git 提交号。程序更新禁止改动 `data/`。以下步骤必须按顺序执行。
 
 1. 在管理员工作副本执行 `git pull`。
-2. 构建 C++ 引擎，运行全部测试。
-3. 删除残留的 `/opt/inudoge.new`。按 §8.4 在该目录组装 `bin/`、`bot/`、`sql/`、`systemd/` 和配套运维脚本，在候选 `bot/` 执行 `npm ci --omit=dev` 并设置权限。
+2. 构建 C++ 引擎，运行 §11.6 的全部本地自动化测试。
+3. 删除残留的 `/opt/inudoge.new`。按 §8.4 在该目录组装 `bin/`、`bot/`、`sql/`、`systemd/` 和配套运维脚本（含 `deploy/lib/`），在候选 `bot/` 执行 `npm ci --omit=dev` 并设置权限。
 4. 获取 §8.9 的排他锁，持续持有到更新完成或回滚结束。
 5. 停止 `inudoge.service` 并确认停止。
 6. 执行更新前数据库备份，核对校验和，将本次备份路径与版本记录关联，作为 §8.8 的恢复依据。
-7. 删除旧的 `/opt/inudoge.prev`，依次执行 `mv /opt/inudoge /opt/inudoge.prev` 和 `mv /opt/inudoge.new /opt/inudoge`。
+7. 删除旧的 `/opt/inudoge.prev`，依次执行 `mv /opt/inudoge /opt/inudoge.prev` 和 `mv /opt/inudoge.new /opt/inudoge`。运维脚本及其 `deploy/lib/` 随整个版本目录一同切换。
 8. 从 `/opt/inudoge/systemd/` 重新安装全部单元文件，执行 `sudo systemctl daemon-reload`。
 9. 以 `inudoge` 身份执行 `migrate`，记录是否有迁移提交。第 6 步的更新前备份同时作为迁移前备份。
 10. 对生产路径执行启动前 `health`。
@@ -953,7 +972,7 @@ journalctl -u inudoge.service -n 100 --no-pager
 ### 8.8 回滚策略（Rollback）
 
 1. 在本次更新的锁内停服，核对版本、已完成的切换步骤和迁移提交情况。
-2. 已完成程序切换时，执行 `mv /opt/inudoge /opt/inudoge.failed`，再执行 `mv /opt/inudoge.prev /opt/inudoge`。已有故障现场必须先另存，禁止现场重新编译。
+2. 已完成程序切换时，执行 `mv /opt/inudoge /opt/inudoge.failed`，再执行 `mv /opt/inudoge.prev /opt/inudoge`。已有故障现场必须先另存，禁止现场重新编译。恢复后的运维脚本必须加载一同恢复的 `deploy/lib/`，不得混用失败版本的共享函数。
 3. 从恢复后的 `/opt/inudoge/systemd/` 重新安装所有单元并执行 `sudo systemctl daemon-reload`。
 4. 只要有新迁移提交，包括仅部分迁移成功，必须用 §8.6 第 6 步的数据库备份执行 §8.9 恢复流程。保持停服，完成恢复步骤 1 至 6 后进入下一步。确认没有迁移提交时保持数据库不变。
 5. 使用恢复后的 Bot 执行 `npm run deploy-commands`。无论失败发生在注册命令之前还是之后，都必须执行。
@@ -970,6 +989,8 @@ journalctl -u inudoge.service -n 100 --no-pager
 ### 8.9 备份与恢复（Backup and Restore）
 
 **互斥与身份**
+
+`lock.sh` 按调用方式区分外层取锁、嵌套复用、定时备份限时等待和定时检查立即返回。发布的两段持锁范围见 §6.7，定时检查跳过时的行为见 §7.2。
 
 - `backup.sh`、`update.sh`、内容发布和恢复必须通过 `flock` 对 `/run/lock/inudoge.lock` 取得同一把排他锁。释放时点为当前操作及其失败处理全部结束后，内容发布的分段持锁范围见 §6.7。
 - 外层脚本必须用 `exec 9>/run/lock/inudoge.lock` 和 `flock 9` 获取锁，并导出 `INUDOGE_LOCK_HELD=1`。
@@ -1080,6 +1101,7 @@ umount "$usb"
 
 ### 9.2 引擎（Engine）
 
+- [ ] CMake 目标 `inudoge_engine` 输出 `inudoge-engine`，安装后 `ENGINE_BIN` 指向 `/opt/inudoge/bin/inudoge-engine`，见《C++ 引擎》§2.1。
 - [ ] `draw`、`profile`、`inventory`、`health`、`migrate` 的协议、校验顺序及结构化错误均通过测试。
 - [ ] 卡池无效时仍能查询资料和背包，移出卡池的系列仍可解析。
 - [ ] 整数万分比、保底上限、所有可达稀有度的覆盖和非法配置均经过验证。
@@ -1093,6 +1115,7 @@ umount "$usb"
 
 ### 9.3 交互层（Discord.js）
 
+- [ ] 交互测试使用模拟对象，不依赖真实令牌或生产数据库，见 §11.3。
 - [ ] `/draw`、`/inudoge profile`、`/inudoge inventory` 可用，已抽时显示今日卡片和两种时间格式。
 - [ ] 个人资料的整数万分比格式化正确，未建档用户看到基础概率。
 - [ ] 背包每页一张，展示名、编号、首次获得日期、稀有度颜色、卡图、页脚及四按钮边界符合《Discord.js》§6.1、§7.2。
@@ -1105,16 +1128,18 @@ umount "$usb"
 
 ### 9.4 数据（Data）
 
+- [ ] 内容生成和数据库用例均在独立临时目录运行，共享样例保持原样，见 §11.5、§11.6。
 - [ ] `users`、`inventory`、`draw_history` 持久化正常，事务失败无部分写入，用户与游戏日组合唯一。
 - [ ] 编号全局唯一，重复构建保留已有编号、权重及展示名，禁止自动复用或删除已发行卡片。
 - [ ] `001_initial.sql` 保存 `ur_rate_bp` 整数，配置、协议和历史使用同一单位，权重为 1 至 10000 的整数。
 - [ ] 系列标识长度、图片大小、相对路径和小写扩展名校验正确，同系列 NFC 重名列出冲突文件，构建失败不污染生产内容。
-- [ ] 迁移校验和、表重建时的外键处理及失败回滚均有验证。
+- [ ] 迁移校验和、表重建时的外键处理及失败回滚均有验证，见《SQL 与数据架构》§4.3、§4.4 和《C++ 引擎》§5.12、§12.2。
 
 <a id="core-9-5"></a>
 
 ### 9.5 部署（Deployment）
 
+- [ ] 在目标 Raspberry Pi 上验证安装、更新及回滚后的 `deploy/lib/` 完整、权限正确，已安装脚本在管理员工作副本不可用时仍能独立运行。
 - [ ] 全新 Pi 能安装完整程序和六个单元，已有 `data/` 时重装及程序更新不改动内容和配置。
 - [ ] 暂存区全量复制、生成、预检、整体切换、失败撤回及内容备份均通过，发布不改动 `/opt/`。
 - [ ] 服务随系统启动并等待校时，加固设置生效，运行账户和管理员权限分离。
@@ -1129,6 +1154,7 @@ umount "$usb"
 
 ### 9.6 测试（Tests）
 
+- [ ] 分别核对 §11.6 的本地自动化测试结果与 §11.4 的目标 Raspberry Pi 部署演练记录，二者均通过。
 - [ ] 保底、重置、重复卡、并发抽卡、卡池校验及抽样分布测试通过。
 - [ ] 数据迁移、内容生成及已发行卡片兼容测试通过。
 - [ ] Bot 协议、错误映射和交互测试通过。
@@ -1144,9 +1170,9 @@ umount "$usb"
 
 ### 10.1 阶段一 · 静态数据与内容工具（Static Data and Content Tooling）
 
-卡片与系列约定 → `card_ranges.json` → `build_cards_json.py` → `cards.json` → `pool.json` → `settings.json` → 静态校验 → 暂存发布。
+卡片与系列约定 → `card_ranges.json` → `build_cards_json.py` → `cards.json` → `pool.json` → `settings.json` → 静态校验 → 完整暂存布局。
 
-必须验证系列标识、编号与已发行身份、完整暂存布局、整数权重与概率设置、展示名保留、小写图片扩展名、大小限制及 NFC 重名检测。
+必须验证系列标识、编号与已发行身份、完整暂存布局、整数权重与概率设置、展示名保留、小写图片扩展名、大小限制及 NFC 重名检测。本阶段按 §11.5 独立验证清单生成和暂存布局。完整内容发布另在 §10.6 验收。
 
 <a id="core-10-2"></a>
 
@@ -1170,7 +1196,7 @@ SQLite 封装 → 带校验和的迁移 → 玩家、背包和历史表 → 约�
 
 `profile` → `inventory` → 筛选、排序与分页 → `health` → `migrate`。
 
-必须验证未建档查询、依赖隔离、结构版本、配置、写权限、卡片引用及八项检查的成功和失败响应。
+必须验证未建档查询、依赖隔离、结构版本、配置、写权限、卡片引用及八项检查的成功和失败响应。按 §11.2 使用隔离数据库分别检查暂存与运行内容副本，验证 `health` 能识别缺失引用。正式发布的检查条件仍按 §6.7 执行。
 
 <a id="core-10-5"></a>
 
@@ -1186,7 +1212,7 @@ SQLite 封装 → 带校验和的迁移 → 玩家、背包和历史表 → 约�
 
 权限与校时 → 程序和服务单元组装 → 安装、迁移与内容校验 → 通知与定时检查 → 分开备份及异机副本 → 更新、命令注册与回滚恢复演练。
 
-必须在目标环境按 §6.7、§8.4、§8.6 的实际顺序演练完整内容切换、安装与更新，验证运维锁、加固设置、重启持久性和 §11.4 的故障场景。
+必须在目标环境按 §6.7、§8.4、§8.6 的实际顺序演练完整内容切换、安装与更新，验证运维锁、加固设置、重启持久性和 §11.4 的故障场景。正式发布时必须使用暂存内容和可用的生产数据库执行 `health`，全部检查通过后才可切换。阶段一的静态校验不能替代该检查。
 
 <a id="core-10-7"></a>
 
@@ -1194,25 +1220,25 @@ SQLite 封装 → 带校验和的迁移 → 玩家、背包和历史表 → 约�
 
 游戏规则 → 引擎 → 数据 → Discord.js → 部署与通知 → 备份与恢复。
 
-必须在第 9 章全部通过后才将稳定版标记为完成。
+必须在第 9 章全部通过后才将稳定版标记为完成。验收时分别核对构建输出名称、共享脚本的版本与权限、隔离测试结果，以及目标 Raspberry Pi 上的实际演练记录。
 
 <a id="core-11"></a>
 
 ## 11 测试架构（Test Architecture）
 
-本章说明三层自动化测试与部署演练分别验证哪些结果。
+本地自动化测试（Automated Tests）覆盖引擎、交互和内容工具。目标 Raspberry Pi 上的部署演练（Deployment Rehearsal）单独执行。统一入口与共享样例见 §11.6。
 
 <a id="core-11-1"></a>
 
 ### 11.1 引擎单元测试（Engine Unit Tests）
 
-`tests/engine_unit/` 覆盖解析、规范化、校验、游戏日、保底、整数万分比、权重边界、加权选卡和分页计算。必须注入可返回指定值的时钟与随机数实现，并使用固定种子复现抽样，见《C++ 引擎》§12.1、§12.3。
+`tests/engine_unit/` 使用 doctest 编写用例，由 CTest 运行。用例覆盖解析、规范化、校验、游戏日、保底、整数万分比、权重边界、加权选卡和分页计算。必须注入可返回指定值的时钟与随机数实现，并使用固定种子复现抽样，见《C++ 引擎》§12.1、§12.3。
 
 <a id="core-11-2"></a>
 
 ### 11.2 引擎集成测试（Engine Integration Tests）
 
-`tests/engine_integration/` 必须为每例创建独立数据库、配置、卡片及迁移目录，详见《C++ 引擎》§12.2 和《SQL 与数据架构》§9.1。
+`tests/engine_integration/` 使用 Python `subprocess` 启动实际引擎，执行黑盒集成测试（Black-box Integration Tests），核对请求、响应、退出状态及数据库结果。必须为每例创建独立的临时 SQLite 数据库、配置、卡片及迁移目录，详见《C++ 引擎》§12.2 和《SQL 与数据架构》§9.1。
 
 | 场景 | 通过条件 |
 | --- | --- |
@@ -1222,7 +1248,7 @@ SQLite 封装 → 带校验和的迁移 → 玩家、背包和历史表 → 约�
 | 结果取回 | 卡池损坏时仍可取回当日结果，未抽玩家的新抽卡失败且无部分提交 |
 | 未建档查询 | 个人资料返回零计数和基础 UR 万分比，背包为空，禁止新增玩家记录 |
 | 无效内容 | 空池、缺档、清单损坏、编号冲突、非法权重、缺图、非法相对路径、系列不存在均被识别 |
-| 静态内容 | 号段冲突、系列长度、小写扩展名和跨稀有度 NFC 重名检测符合《SQL 与数据架构》§9.1 |
+| 静态内容 | 生成阶段的号段冲突、系列长度、小写扩展名和跨稀有度 NFC 重名检测见 §11.5。此处验证引擎读取生成清单的结果 |
 | 图片与引用 | 下架系列缺图不阻止新抽卡，完整检查可识别缺图。分别验证仅由背包或仅由历史引用的编号缺失 |
 | 检查协议 | 缺库不建库、只读及锁冲突能识别，核对八项检查、结构版本、跳过条件、首错与无数据变更 |
 | 版本与迁移 | 空库建库、旧库升级、过新拒绝、校验和不符、事务失败回滚及部分迁移已提交均可区分 |
@@ -1231,11 +1257,13 @@ SQLite 封装 → 带校验和的迁移 → 玩家、背包和历史表 → 约�
 
 ### 11.3 交互测试（Bot Tests）
 
-`tests/bot/` 必须验证服务范围、请求与错误映射、`EPIPE`、概率显示、权限、回复可见性、无状态按钮、排序、重启和附件替换，见《Discord.js》§10.2、§10.3。
+`tests/bot/` 使用 Node.js 的 `node:test`，按《Discord.js》§10.1 模拟引擎调用、子进程与交互对象。必须验证服务范围、请求与错误映射、`EPIPE`、概率显示、权限、回复可见性、无状态按钮、排序、重启和附件替换，见《Discord.js》§10.2、§10.3。
 
 <a id="core-11-4"></a>
 
 ### 11.4 部署演练（Deployment Rehearsal）
+
+在目标 Raspberry Pi 的隔离环境单独执行 `tests/deploy/` 中的演练，保留实际执行步骤、观察结果及通过或失败的记录，供 §10.7 验收。
 
 1. 在隔离环境按 §8.4 从空目录安装，核对网络校时等待、环境文件、程序、六个单元、命令及首批备份。使用自定义配置重装，确认已有 `data/` 完全保留。
 2. 以运行账户验证程序只读可执行、内容与暂存只读、数据库可写，逐项撤销必要权限并核对 `health`。确认任何特权脚本打开 SQLite 时均切换到 `inudoge`，检查 `-wal`、`-shm` 的所有者。
@@ -1250,3 +1278,18 @@ SQLite 封装 → 带校验和的迁移 → 玩家、背包和历史表 → 约�
 11. 重启并复核玩家数据、下架卡片、监控状态、两个计时器和服务自启动，确认日志、Bot 和引擎均未泄露运维凭据。
 
 在发布的第 2、3 步期间触发每日备份，确认备份正常完成。在第 1 步之后执行另一次发布或内容恢复，确认本次发布在第 4 步因 data.base 不是最新内容版本而中止。让锁被占用超过 1 小时，确认定时备份超时失败并发送通知。
+
+在安装、更新切换与回滚后，逐次核对 §4.2 的三个共享脚本及 §8.2 的权限。让管理员工作副本在演练中不可访问，从其他工作目录运行已安装的备份、检查与通知脚本，确认加载对应版本的共享函数。核对嵌套调用不重复取锁或提前释放外层锁，定时检查立即跳过，定时备份按 §8.9 限时等待。检查测试接收端与日志，确认通知和失败诊断均已脱敏。
+
+<a id="core-11-5"></a>
+
+### 11.5 内容工具测试（Content Tool Tests）
+
+`tests/tools/` 使用 Python 在独立临时目录构造完整暂存布局，按《SQL 与数据架构》§9.1 验证号段与全局编号、已发行卡片映射、权重和展示名保留、图片格式与大小、系列内 NFC 重名，以及原子写入（Atomic Write）失败时原清单不变。阶段一可独立运行这些用例，不依赖生产数据库或服务切换。
+
+<a id="core-11-6"></a>
+
+### 11.6 测试入口与共享样例（Test Runner and Fixtures）
+
+- `tests/run_all.py` 默认运行 §11.1–11.3 和 §11.5 的全部本地自动化测试。§11.4 的目标环境演练独立执行，禁止以默认入口通过代替实际部署验收。
+- `tests/fixtures/` 保存共享测试夹具（Test Fixtures）。需要改动样例时，先复制到用例独立的临时目录，仅修改副本。测试数据与开发及生产数据的边界见 §4.6。

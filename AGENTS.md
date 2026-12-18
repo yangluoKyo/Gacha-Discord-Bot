@@ -20,14 +20,14 @@ inudoge 是仅服务一个 `GUILD_ID` 的轻量每日抽卡游戏，目标环境
 
 ## 仓库约定（Repository Conventions）
 
-- 四份原文位于 `docs/`。已确认的目录和模块调整见 [修订清单](docs/DESIGN_CHANGE_SUMMARY.md)，原文尚未同步。涉及差异的功能实现应先同步对应规范。未经授权不要改动四份原文。
+- 四份权威文档位于 `docs/`。仓库布局、版本管理与环境隔离见《核心设计、日志与部署》§4.1、§4.5、§4.6。未经授权不要改动四份原文。
 - 从 `main` 建短期功能分支。Windows 与 WSL2 用于开发，Pi 用于最终验收。手动数据放 `local/`，自动化测试另建临时目录。首个真实文件落地时移除对应 `.gitkeep`。
 - 第三方依赖位于 `engine/third_party/`，默认跳过其正文、构建输出、本地数据和依赖安装目录。只在明确任务需要时读取，禁止输出凭据。
 
 ## 开发边界（Development Boundaries）
 
-- 玩家操作经 `engineRunner.js` 调用 `draw`、`profile`、`inventory`。每次启动独立子进程（Child Process），`stdin` 一个 JSON 请求，`stdout` 一个 JSON 响应，诊断走 `stderr`。退出码为零仍须校验响应和 `ok`。引擎的环境变量白名单（Environment Allowlist）仅含 `DATA_DIR`、`DB_PATH`、`MIGRATION_DIR`，不传凭据。
-- `health`、`migrate` 仅供运维使用。只有 `migrate` 可建库或升级。业务操作通过 `db.cpp` 访问 SQLite。不得改写已发布的迁移文件（Migration Files）或复用已发行卡号。
+- 玩家操作经 `engineRunner.js` 调用 `draw`、`profile`、`inventory`。每次启动独立子进程（Child Process），`stdin` 一个 JSON 请求，`stdout` 一个 JSON 响应，诊断走 `stderr`。退出码为零仍须由 `engineProtocol.js` 校验响应和 `ok`。引擎的环境变量白名单（Environment Allowlist）仅含 `DATA_DIR`、`DB_PATH`、`MIGRATION_DIR`，不传凭据。
+- `health`、`migrate` 仅供运维使用。只有 `migrate` 可建库或升级。`migration.cpp` 编排迁移，所有操作通过 `db.cpp` 访问 SQLite。不得改写已发布的迁移文件（Migration Files）或复用已发行卡号。
 - `config/` 仅提供首次安装模板。生成工具只写暂存区（Staging），内容发布与程序更新分开。按授权范围处理 `deploy/`，不得把开发验证扩展到生产数据、真实命令注册或服务切换。
 - 保持单服务器范围，不增加货币、碎片、养成、重复持有数量或 Discord 管理面板。不得把示例数据、示例版本或临时测试参数当作生产决定。
 
@@ -40,6 +40,6 @@ inudoge 是仅服务一个 `GUILD_ID` 的轻量每日抽卡游戏，目标环境
 ## 验证与交接（Verification and Handoff）
 
 - 按索引选取对应的成功、边界和失败场景。跨组件变更同时检查调用双方。使用隔离数据、可控时钟和随机数，模拟 Discord 交互。禁止使用生产库或真实令牌做开发测试。
-- 文档任务核对文件名、章节、链接及改动范围。功能任务记录实际执行的命令、环境、结果和未测原因。局部通过不能代表阶段完成。安装与更新按原文执行全部测试，稳定版须满足核心文档 §9 全部条件。
+- 文档任务核对文件名、节号、锚点（Anchor）、链接及改动范围。功能任务记录实际执行的命令、环境、结果和未测原因。按《核心设计、日志与部署》§11.6 区分本地自动化测试（Automated Tests）与目标设备部署演练（Deployment Rehearsal）。局部通过不能代表阶段完成。安装与更新按原文执行全部测试，稳定版须满足核心文档 §9 全部条件。
 - 有进度、决定或阻塞变化且任务允许时，覆盖更新 `PROJECT_STATE.md` 相应行和最近交接，留下日期、修改位置、验证证据、遗留问题及下一项可执行任务。未运行、失败和通过分开写。不要追加长篇会话日志或凭据。
 - 只有导航发生变化才更新 `INDEX.md`，只有协作规则发生变化才更新本文。交付前检查差异并保留用户原有修改。
