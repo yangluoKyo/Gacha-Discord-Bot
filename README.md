@@ -18,6 +18,7 @@
 | `config/` | 首次安装的配置模板（Configuration Templates）。 |
 | `deploy/` | 安装和维护脚本、共享函数与 systemd 单元。 |
 | `tests/` | 各组件测试、共享测试夹具（Test Fixtures）和独立部署演练。 |
+| `tasks/` | 开发任务的规格、实施、审查与交接记录，模板见 `tasks/TEMPLATE.md`。 |
 | `local/` | 仅在本机保留的手动调试数据，Git 忽略。 |
 
 ## 开发约定
