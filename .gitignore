@@ -15,3 +15,27 @@ CTestTestfile.cmake
 _deps
 CMakeUserPresets.json
 
+# Local development and credentials
+/local/
+.env.*
+!.env.example
+/NotesForMe.md
+*.log
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+/backups/
+/data/
+/staging/
+
+# Build outputs and installed dependencies
+/engine/build/
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+coverage/
