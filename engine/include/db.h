@@ -40,6 +40,8 @@ enum class OpenMode {
 };
 
 inline constexpr int kBusyTimeoutMs = 5000;
+// E§6.6: the engine targets 001_initial.sql regardless of files in MIGRATION_DIR.
+inline constexpr std::int64_t EXPECTED_SCHEMA_VERSION = 1;
 
 class Database;
 
