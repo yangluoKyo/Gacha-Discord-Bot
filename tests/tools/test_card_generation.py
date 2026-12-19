@@ -576,6 +576,30 @@ class ManifestWriteTest(StagedSeriesCase):
         del before[self.record.relative_to(self.cards)]
         self.assertEqual(after, before)
 
+    def run_main(self, directory):
+        with redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(self.main([str(directory)]), 0, stderr.getvalue())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permission bits only")
+    def test_written_files_keep_readable_mode(self):
+        # The service account must be able to read staged content (C§8.2).
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.run_main(self.target)
+        for path in (self.record, self.manifest):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o644, path)
+        # Replacements keep the existing mode. New files follow the umask.
+        os.umask(0o077)
+        self.manifest.chmod(0o640)
+        self.record.chmod(0o640)
+        self.image("[R]extra.jpg")
+        self.run_main(self.target)
+        self.other.mkdir()
+        (self.other / "[R]two.jpg").touch()
+        self.run_main(self.other)
+        for path in (self.manifest, self.record):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640, path)
+        self.assertEqual(self.other_manifest.stat().st_mode & 0o777, 0o600)
+
     def test_first_replace_failure(self):
         self.stage_other()
         before = self.snapshot()
