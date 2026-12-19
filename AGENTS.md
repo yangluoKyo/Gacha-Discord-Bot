@@ -21,7 +21,8 @@ inudoge 是仅服务一个 `GUILD_ID` 的轻量每日抽卡游戏，目标环境
 ## 仓库约定（Repository Conventions）
 
 - 四份权威文档位于 `docs/`。仓库布局、版本管理与环境隔离见《核心设计、日志与部署》§4.1、§4.5、§4.6。未经授权不要改动四份原文。
-- 从 `main` 建短期功能分支。Windows 与 WSL2 用于开发，Pi 用于最终验收。手动数据放 `local/`，自动化测试另建临时目录。首个真实文件落地时移除对应 `.gitkeep`。
+- 开发任务记录在 `tasks/TASK-XXXX.md`，按 `tasks/TEMPLATE.md` 填写，`PROJECT_STATE.md` 的任务看板列出状态。任务文件写明范围、验收标准与记录，规范依据仍以四份原文为准。AI 最多将状态改为「待审查」，「已完成」由用户在合并后标记。
+- 从 `main` 建短期功能分支，任务分支命名为 `task/TASK-XXXX-<简称>`。Windows 与 WSL2 用于开发，Pi 用于最终验收。手动数据放 `local/`，自动化测试另建临时目录。首个真实文件落地时移除对应 `.gitkeep`。
 - 第三方依赖位于 `engine/third_party/`，默认跳过其正文、构建输出、本地数据和依赖安装目录。只在明确任务需要时读取，禁止输出凭据。
 
 ## 开发边界（Development Boundaries）

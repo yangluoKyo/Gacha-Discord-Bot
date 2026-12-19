@@ -17,6 +17,7 @@
 | --- | --- | --- |
 | 目标、范围、组件分工 | C§1.1、C§4.5 | E§1.1–1.2、B§1.1、S§1.1 |
 | 仓库结构、Git 管理与安装路径 | C§4.1–4.2、C§4.5 | E§5.1、B§2.1、S§1.2、S§4.2 |
+| 任务规格、`tasks/TEMPLATE.md`、任务看板 | C§4.1、[AGENTS.md](AGENTS.md) | [PROJECT_STATE.md](PROJECT_STATE.md)、[tasks/](tasks/) |
 | `local/.env`、环境变量（Environment Variables）与数据隔离 | C§4.3–4.4、C§4.6 | E§2.2–2.3、B§3.1、S§1.1–1.2 |
 | ID、命名、概率单位、术语 | C§5.1、C§5.3–5.4 | S§6.1–6.2、E§3.7、B§5.2 |
 | 游戏日（Game Day）、重置、`game_time.cpp` | C§5.2、E§7.1–7.2 | E§5.10、S§6.3、B§5.1、C§6.5 |

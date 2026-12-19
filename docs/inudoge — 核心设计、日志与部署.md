@@ -312,10 +312,12 @@ inudoge/
 │       ├── inudoge-notify@.service
 │       ├── inudoge-check.service
 │       └── inudoge-check.timer
+├── tasks/
+│   └── TEMPLATE.md
 └── tests/
 ```
 
-四份设计文档位于 `docs/`。根目录的 `AGENTS.md` 说明协作规则，`INDEX.md` 提供章节导航，`PROJECT_STATE.md` 记录进度与交接事项。
+四份设计文档位于 `docs/`。根目录的 `AGENTS.md` 说明协作规则，`INDEX.md` 提供章节导航，`PROJECT_STATE.md` 记录进度、任务看板与交接事项。
 
 | 目录 | 职责与详细结构 |
 | --- | --- |
@@ -324,6 +326,7 @@ inudoge/
 | `tools/` | 系列号段登记与卡片生成，见《SQL 与数据架构》§7.1、§8.1 |
 | `config/` | 首次安装模板，使用条件见 §4.4，字段见《SQL 与数据架构》§5.3、§5.4 |
 | `deploy/` | 运维脚本、共享函数目录 `lib/` 与服务单元（systemd Units），安装范围见 §8.4 |
+| `tasks/` | 开发任务的规格与记录，每个任务一个 `TASK-XXXX.md`，格式见 `TEMPLATE.md`。仅用于开发协作，不随程序安装，不能覆盖四份设计文档 |
 | `tests/` | 隔离测试，见 §11 |
 
 以下目录由 Git 忽略，单独列出。
