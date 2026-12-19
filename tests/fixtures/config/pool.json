@@ -1,0 +1,6 @@
+{
+  "series": {
+    "alpha": { "active": true },
+    "beta": { "active": false }
+  }
+}

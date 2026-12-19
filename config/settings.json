@@ -1,0 +1,15 @@
+{
+  "daily_reset_utc_hour": 9,
+  "rarity_rates_bp": {
+    "N": 4000,
+    "R": 3600,
+    "SR": 1800,
+    "SSR": 400,
+    "UR": 200
+  },
+  "ur_pity": {
+    "start_after_misses": 50,
+    "increase_per_miss_bp": 200,
+    "max_rate_bp": 10000
+  }
+}
