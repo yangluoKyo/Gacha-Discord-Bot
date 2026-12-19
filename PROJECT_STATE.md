@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段一进行中。** TASK-0101、TASK-0103 与 TASK-0105 已合入 `main`，TASK-0104 待审查。正式号段尚未确定。
+**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段一进行中。** TASK-0101 至 TASK-0105 已合入 `main`，TASK-0106 待审查。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -12,7 +12,7 @@
 
 | 阶段与依据 | 范围 | 代码实现 | 测试与验收 |
 | --- | --- | --- | --- |
-| 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 生成工具与配置模板已合并，TASK-0104 待审查 | 内容工具本地 57/57 通过，阶段一未验收 |
+| 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 生成工具与配置模板已合并，TASK-0106 待审查 | 内容工具本地 67/67 通过，阶段一待审查 |
 | 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | 尚未开始 | 尚未开始 |
 | 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | 尚未开始 | 尚未开始 |
 | 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | 尚未开始 | 尚未开始 |
@@ -24,7 +24,7 @@
 
 ## 任务看板（Task Board）
 
-**五项 ★ 决定已合并（PR #2–#6）。阶段一 TASK-0104 待审查。** ★ 任务仅做设计决定（Design Decision），须列出原文冲突或缺口、影响、可选方案和建议，由用户明确批准后再同步权威章节。AI 不得自行定案或写代码。
+**五项 ★ 决定已合并（PR #2–#6）。阶段一 TASK-0106 待审查。** ★ 任务仅做设计决定（Design Decision），须列出原文冲突或缺口、影响、可选方案和建议，由用户明确批准后再同步权威章节。AI 不得自行定案或写代码。
 
 阶段一至六共 50 项，阶段七仅 TASK-0701。已取消的 2 项及协作准备 TASK-0100 不计入 51 项。任务拆分本身记录在 [TASK-0001](tasks/TASK-0001.md)。编号按所属阶段保留，执行顺序看前置列。阶段一已有详细规格，后续按 [TEMPLATE.md](tasks/TEMPLATE.md) 逐步补齐。
 
@@ -34,9 +34,9 @@
 | [TASK-0101](tasks/TASK-0101.md) | 号段登记与测试基础 | 待审查 | TASK-0503 | [#8](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/8)（已合并，待用户标记） |
 | [TASK-0102](tasks/TASK-0102.md) | ★ 首次发行与清单丢失判定 | 已完成 | — | #3 |
 | [TASK-0103](tasks/TASK-0103.md) | 图片解析与增量编号生成 | 待审查 | TASK-0101、TASK-0102 | [#10](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/10)（已合并，待用户标记） |
-| [TASK-0104](tasks/TASK-0104.md) | 全局校验与原子写入（Atomic Write） | 待审查 | TASK-0103 | [`task/TASK-0104-manifest-write`](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0104-manifest-write?expand=1) |
+| [TASK-0104](tasks/TASK-0104.md) | 全局校验与原子写入（Atomic Write） | 待审查 | TASK-0103 | [#11](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/11)（已合并，待用户标记） |
 | [TASK-0105](tasks/TASK-0105.md) | 卡池与游戏设置模板 | 待审查 | TASK-0101 | [#9](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/9)（已合并，待用户标记） |
-| [TASK-0106](tasks/TASK-0106.md) | 完整暂存布局与生成验证 | 待开始 | TASK-0104、TASK-0105 | — |
+| [TASK-0106](tasks/TASK-0106.md) | 完整暂存布局与生成验证 | 待审查 | TASK-0104、TASK-0105 | [`task/TASK-0106-staging-validation`](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0106-staging-validation?expand=1) |
 | TASK-0201 | C++ 构建系统（Build System） | 待开始 | TASK-0106 | — |
 | TASK-0202 | SQLite 连接与事务封装（Transaction Management） | 待开始 | TASK-0201 | — |
 | [TASK-0203](tasks/TASK-0203.md) | ★ 迁移校验和（Migration Checksum）规则 | 已完成 | — | #4 |
@@ -117,7 +117,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 ## 下一步与交接（Next Steps and Handoff）
 
 1. [TASK-0503](tasks/TASK-0503.md)、[TASK-0102](tasks/TASK-0102.md)、[TASK-0203](tasks/TASK-0203.md)、[TASK-0510](tasks/TASK-0510.md)、[TASK-0613](tasks/TASK-0613.md) 已依次合并（PR #2–#6）。0613 的完成标记由用户处理。
-2. TASK-0101、TASK-0105 与 TASK-0103 已合并（#8–#10），完成标记由用户处理。审查 [TASK-0104](tasks/TASK-0104.md)。
-3. TASK-0104 合并后开始 [TASK-0106](tasks/TASK-0106.md)，使用隔离样例验证完整暂存布局。D5 正式取值另待确认，实际内容发布演练留到 0608。
+2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。审查 [TASK-0106](tasks/TASK-0106.md)。
+3. TASK-0106 合并后开始 TASK-0201。D5 在首次正式内容准备前确认，实际内容发布演练留到 0608。
 
-**最近交接（2026-12-19）**　TASK-0104 基于远端 `main` 的 `c5b784b`。更新 `tools/build_cards_json.py` 与 `tests/tools/test_card_generation.py`，复核全部暂存清单，首次发行先写发号记录（Issued Series Record），再原子替换目标清单。基线 42/42，新增专项 15/15，Python 3.12.14 和 3.14.7 各 57/57 通过。编译通过，修正一处行长后静态检查（Linting）通过。未执行部署演练（Deployment Rehearsal）。本机无 `gh`，按要求仅推送分支（Branch），比较链接见看板。下一步审查 TASK-0104。
+**最近交接（2026-12-19）**　TASK-0106 基于远端 `main` 的 `d774458`，新增 `tests/tools/test_staging_validation.py`，在独立临时目录验证三个系列的完整暂存布局、增量编号、配置类型与中断重试。基线 57/57，新增专项 10/10，内容工具单独运行 67/67，默认入口在 Python 3.12.14 和 3.14.7 各 67/67 通过。编译与静态检查（Linting）通过。未执行 `health`、正式发布预检或部署演练（Deployment Rehearsal）。本机无 `gh`，仅推送分支（Branch），比较链接见看板。下一步审查 TASK-0106。
