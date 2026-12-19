@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段一进行中。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段审查结论为修复后通过，修复分支 `fix/phase-1` 待合并。正式号段尚未确定。
+**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段二进行中。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 待审查。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -12,19 +12,19 @@
 
 | 阶段与依据 | 范围 | 代码实现 | 测试与验收 |
 | --- | --- | --- | --- |
-| 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 六项任务均已合并，审查修复（R1、R10）待合并 | 内容工具本地 68/68 通过（Windows 跳过 1 例仅限 POSIX 的用例），阶段一修复后通过 |
-| 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | 尚未开始 | 尚未开始 |
+| 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 六项任务及审查修复（R1、R10，#14）均已合并 | 内容工具本地 68/68 通过（Windows 跳过 1 例仅限 POSIX 的用例），阶段一修复后通过 |
+| 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | TASK-0201 CMake 三目标与 doctest 单元测试骨架待审查 | WSL 构建通过，CTest 1/1（doctest 5 例）通过 |
 | 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | 尚未开始 | 尚未开始 |
 | 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | 尚未开始 | 尚未开始 |
 | 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | 尚未开始 | 尚未开始 |
 | 六 · [生产部署（Production Deployment）](<docs/inudoge — 核心设计、日志与部署.md#core-10-6>) | Pi、systemd、安装更新、完整内容发布演练、日志通知、备份、恢复与回滚 | 尚未开始 | 尚未开始 |
 | 七 · [验收（Acceptance Tests）](<docs/inudoge — 核心设计、日志与部署.md#core-10-7>) | 按 C§9.1–9.6 逐项核验稳定版 | 尚未开始 | 尚未开始 |
 
-`tests/run_all.py` 目前只接入内容工具测试（Content Tool Tests）。引擎和机器人测试、统计分布检验（Goodness-of-fit Test）尚未接入，目标设备部署演练（Deployment Rehearsal）单独执行。
+`tests/run_all.py` 目前只接入内容工具测试（Content Tool Tests）。引擎单元测试已可用 `ctest --test-dir engine/build` 运行，但尚未接入 `run_all.py`。机器人测试、统计分布检验（Goodness-of-fit Test）尚未接入，目标设备部署演练（Deployment Rehearsal）单独执行。
 
 ## 任务看板（Task Board）
 
-**五项 ★ 决定已合并（PR #2–#6）。阶段一审查修复待合并。** ★ 任务仅做设计决定（Design Decision），须列出原文冲突或缺口、影响、可选方案和建议，由用户明确批准后再同步权威章节。AI 不得自行定案或写代码。
+**五项 ★ 决定已合并（PR #2–#6）。阶段一审查修复已合并（#14）。** ★ 任务仅做设计决定（Design Decision），须列出原文冲突或缺口、影响、可选方案和建议，由用户明确批准后再同步权威章节。AI 不得自行定案或写代码。
 
 阶段一至六共 50 项，阶段七仅 TASK-0701。已取消的 2 项及协作准备 TASK-0100 不计入 51 项。任务拆分本身记录在 [TASK-0001](tasks/TASK-0001.md)。编号按所属阶段保留，执行顺序看前置列。阶段一已有详细规格，后续按 [TEMPLATE.md](tasks/TEMPLATE.md) 逐步补齐。
 
@@ -37,7 +37,7 @@
 | [TASK-0104](tasks/TASK-0104.md) | 全局校验与原子写入（Atomic Write） | 待审查 | TASK-0103 | [#11](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/11)（已合并，待用户标记） |
 | [TASK-0105](tasks/TASK-0105.md) | 卡池与游戏设置模板 | 待审查 | TASK-0101 | [#9](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/9)（已合并，待用户标记） |
 | [TASK-0106](tasks/TASK-0106.md) | 完整暂存布局与生成验证 | 待审查 | TASK-0104、TASK-0105 | [#12](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/12)（已合并，待用户标记） |
-| TASK-0201 | C++ 构建系统（Build System） | 待开始 | TASK-0106 | — |
+| [TASK-0201](tasks/TASK-0201.md) | C++ 构建系统（Build System） | 待审查 | TASK-0106 | `task/TASK-0201-build-system`（PR 待创建） |
 | TASK-0202 | SQLite 连接与事务封装（Transaction Management） | 待开始 | TASK-0201 | — |
 | [TASK-0203](tasks/TASK-0203.md) | ★ 迁移校验和（Migration Checksum）规则 | 已完成 | — | #4 |
 | TASK-0204 | 数据库迁移机制与表重建（Table Rebuild） | 待开始 | TASK-0202、TASK-0203 | — |
@@ -118,6 +118,6 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 
 1. [TASK-0503](tasks/TASK-0503.md)、[TASK-0102](tasks/TASK-0102.md)、[TASK-0203](tasks/TASK-0203.md)、[TASK-0510](tasks/TASK-0510.md)、[TASK-0613](tasks/TASK-0613.md) 已依次合并（PR #2–#6）。0613 的完成标记由用户处理。
 2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
-3. 合并阶段一修复分支 `fix/phase-1` 后，由用户标记阶段一任务完成，再开始 TASK-0201。D5 在首次正式内容准备前确认，实际内容发布演练留到 0608。
+3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201 待审查，合并后开始 TASK-0202。D5 在首次正式内容准备前确认，实际内容发布演练留到 0608。
 
-**最近交接（2026-12-19 · 阶段一审查修复）**　阶段一独立审查结论为修复后通过，问题与验收覆盖表见 TASK-0101 至 TASK-0106 的「审查记录」。按用户选择的默认范围，在 `fix/phase-1`（基于 `main` 的 `77f6c30`，已合入 `review/phase-1`）修复 R1 与 R10。R1：`tools/build_cards_json.py` 原子写入前设置临时文件权限，沿用原文件权限或按 umask 新建，新增仅 POSIX 运行的权限用例。修复前该用例在 WSL 失败，修复后 WSL Python 3.12.3 68/68 通过，Windows Python 3.14.7 68/68 通过（跳过 1 例）。编译与 pycodestyle 退出 0。R10：更新 TASK-0101、TASK-0103 至 TASK-0106 的 PR 与交接记录以及本文件看板。R2 已由 #12 合并解决。R3–R9 为 Low，未处理，保留在各任务审查记录中。未在树莓派上验证，也未执行部署演练，这两项属于阶段六。下一步：用户审阅并合并 `fix/phase-1`，标记阶段一完成后开始 TASK-0201。
+**最近交接（2026-12-19 · TASK-0201）**　分支 `task/TASK-0201-build-system` 基于 `main` 的 `389f991`。`engine/CMakeLists.txt` 定义 `inudoge_core`（静态库，链接 `SQLite::SQLite3`）、`inudoge_engine`（输出 `inudoge-engine`）与来自 `tests/engine_unit/` 的 `inudoge_engine_tests`（doctest v2.5.3 随仓库置于 `engine/third_party/doctest/`，CTest 运行）。`main.cpp` 为占位入口，退出码 1，由 0301 替换。验证：WSL（CMake 3.28.3、g++ 13.3.0、SQLite 3.45.1）按 E§2.1 命令构建成功、0 警告，CTest 1/1 通过（5 例 14 断言），两项变异检查均被测试捕获；`run_all.py` WSL 68/68、Windows 68 通过（跳过 1）。未运行：Windows 原生构建（无 CMake）、Pi。遗留：`EXPECTED_SCHEMA_VERSION` 留给 0204/0205；`run_all.py` 尚未接入引擎单元测试（C§11.6）。下一步：用户创建并合并 PR 后开始 TASK-0202。
