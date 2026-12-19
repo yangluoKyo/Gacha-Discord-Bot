@@ -2,6 +2,8 @@
 add_executable(inudoge_engine_tests
     test_main.cpp
     test_build_system.cpp
+    test_db.cpp
+    test_db_header.cpp
 )
 target_link_libraries(inudoge_engine_tests PRIVATE inudoge_core)
 
