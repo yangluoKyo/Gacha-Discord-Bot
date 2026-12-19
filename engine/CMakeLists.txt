@@ -1,0 +1,42 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(inudoge_engine LANGUAGES CXX)
+
+# E§2.1: C++20, system SQLite, vendored single-header libraries under third_party/.
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(SQLite3 REQUIRED)
+
+# Core static library: every engine source of E§5.1 except main.cpp.
+# Later tasks append their source files here.
+add_library(inudoge_core STATIC
+    src/parser.cpp
+    src/normalize.cpp
+    src/validator.cpp
+)
+target_compile_features(inudoge_core PUBLIC cxx_std_20)
+target_include_directories(inudoge_core PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_include_directories(inudoge_core SYSTEM PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party
+)
+target_link_libraries(inudoge_core PUBLIC SQLite::SQLite3)
+
+# Formal executable; output name matches the installed /opt/inudoge/bin/inudoge-engine.
+add_executable(inudoge_engine src/main.cpp)
+target_link_libraries(inudoge_engine PRIVATE inudoge_core)
+set_target_properties(inudoge_engine PROPERTIES OUTPUT_NAME inudoge-engine)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    foreach(target inudoge_core inudoge_engine)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endforeach()
+endif()
+
+# E§12.1: repository-level tests/engine_unit/ with its own binary directory, run by CTest.
+enable_testing()
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../tests/engine_unit
+                 ${CMAKE_CURRENT_BINARY_DIR}/engine_unit)
