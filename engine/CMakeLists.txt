@@ -16,6 +16,8 @@ add_library(inudoge_core STATIC
     src/normalize.cpp
     src/validator.cpp
     src/db.cpp
+    src/sha256.cpp
+    src/migration.cpp
 )
 target_compile_features(inudoge_core PUBLIC cxx_std_20)
 target_include_directories(inudoge_core PUBLIC

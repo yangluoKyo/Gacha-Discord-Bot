@@ -4,6 +4,8 @@ add_executable(inudoge_engine_tests
     test_build_system.cpp
     test_db.cpp
     test_db_header.cpp
+    test_sha256.cpp
+    test_migration.cpp
 )
 target_link_libraries(inudoge_engine_tests PRIVATE inudoge_core)
 
@@ -22,6 +24,7 @@ file(GENERATE
 #define INUDOGE_TESTS_SOURCES R\"inudoge($<TARGET_PROPERTY:inudoge_engine_tests,SOURCES>)inudoge\"
 #define INUDOGE_TESTS_BINARY_DIR R\"inudoge(${CMAKE_CURRENT_BINARY_DIR})inudoge\"
 #define INUDOGE_ROOT_BINARY_DIR R\"inudoge(${CMAKE_BINARY_DIR})inudoge\"
+#define INUDOGE_ENGINE_SOURCE_DIR R\"inudoge(${PROJECT_SOURCE_DIR})inudoge\"
 "
 )
 target_include_directories(inudoge_engine_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
