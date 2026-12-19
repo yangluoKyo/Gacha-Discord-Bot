@@ -468,6 +468,8 @@ function formatRateBp(bp) {
 | 补充信息 | `Total Draws: 57` | 下次可抽卡时间为 `<t:1786870800:F>`（`<t:1786870800:R>`）。 |
 | 卡图 | 使用 `card.image_path` | 使用 `today_card.image_path` |
 
+- 卡图不可用时按 §6.2 降级为无图卡片，表中其余展示项、新卡或重复卡标记和下次抽卡时间照常展示。
+
 **背包中的单张卡片**
 
 背包非空时，每条回复必须用一个嵌入消息展示 `cards[0]`。以下示例展示筛选结果中的第 3 张卡，共 23 张。
@@ -492,24 +494,49 @@ function formatRateBp(bp) {
 1. `cardMessage.js` 从经过校验的卡片对象读取 `id` 和本地绝对路径 `image_path`。
 2. 核对卡片编号与小写扩展名，生成安全附件名 `card_<card_id>.<ext>`。
 3. 使用 `AttachmentBuilder` 指定本地图片和安全附件名。
-4. 将附件加入消息的 `files`，将嵌入图片地址设为使用相同附件名的 `attachment://` 地址。
+4. 上传前检查 `image_path`：必须是存在且可读的普通文件，字节数不超过当次交互的附件上限 `attachment_size_limit`（Discord.js 中为 `interaction.attachmentSizeLimit`）。任一项不满足时跳过第 5 步，按本节的降级规则处理。
+5. 将附件加入消息的 `files`，将嵌入图片地址设为使用相同附件名的 `attachment://` 地址。
 
 ```js
+import { constants } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { AttachmentBuilder, EmbedBuilder } from 'discord.js';
 
-function cardMessage(card, color) {
+const IMAGE_UNAVAILABLE = '卡图暂时无法显示，请联系管理员。';
+
+async function imageProblem(path, sizeLimit) {
+  try {
+    const info = await stat(path);
+    if (!info.isFile()) return { reason: 'unreadable' };
+    await access(path, constants.R_OK);
+    if (info.size > sizeLimit) {
+      return { reason: 'too_large', size: info.size, limit: sizeLimit };
+    }
+    return null;
+  } catch (err) {
+    return { reason: err.code === 'ENOENT' ? 'missing' : 'unreadable' };
+  }
+}
+
+async function cardMessage(card, color, sizeLimit, logger) {
   const ext = extname(card.image_path);
   if (typeof card.id !== 'string' || !/^[1-9][0-9]*$/.test(card.id) ||
       !['.png', '.jpg', '.jpeg'].includes(ext)) {
     throw new Error('ENGINE_PROTOCOL_ERROR');
   }
-  const filename = 'card_' + card.id + ext;
-  const file = new AttachmentBuilder(card.image_path, { name: filename });
   const embed = new EmbedBuilder()
     .setTitle('[' + card.rarity + '] ' + (card.display_name ?? card.name))
-    .setColor(color)
-    .setImage('attachment://' + filename);
+    .setColor(color);
+  const problem = await imageProblem(card.image_path, sizeLimit);
+  if (problem) {
+    logger.warn({ event: 'card_image_unavailable', card_id: card.id, ...problem });
+    embed.addFields({ name: '卡图', value: IMAGE_UNAVAILABLE });
+    return { embeds: [embed], files: [] };
+  }
+  const filename = 'card_' + card.id + ext;
+  const file = new AttachmentBuilder(card.image_path, { name: filename });
+  embed.setImage('attachment://' + filename);
   return { embeds: [embed], files: [file] };
 }
 ```
@@ -519,6 +546,22 @@ function cardMessage(card, color) {
 - 例如，本地文件 `/var/lib/inudoge/data/cards/dragonmaid/[SR]tohru.jpg` 对应附件 `card_1001.jpg` 和图片地址 `attachment://card_1001.jpg`。
 - 禁止将本地绝对路径直接用作图片 URL，禁止将原始卡名或展示名拼入上传文件名。
 - 生成工具必须按 `MAX_CARD_IMAGE_BYTES` 校验图片，实际上传必须遵守当次交互的 `attachment_size_limit`，常量及其依据见《SQL 与数据架构》§8.2。
+
+**卡图降级（Image Fallback）**
+
+取回当日结果和背包查询不检查图片（《C++ 引擎》§1.2、§6.4），当次附件上限也可能小于 `MAX_CARD_IMAGE_BYTES`。第 4 步检查不通过时，Bot 必须照常展示卡片，只是不带图片。
+
+| 内部原因 | 触发条件 |
+| --- | --- |
+| `missing` | `image_path` 指向的文件不存在 |
+| `unreadable` | 路径不是普通文件，或运行账户无法读取 |
+| `too_large` | 文件字节数超过当次交互的附件上限 |
+
+- 降级时禁止创建附件或设置嵌入图片，必须在嵌入中加入字段「卡图」，内容为「卡图暂时无法显示，请联系管理员。」。
+- 标题、系列、编号、颜色、页脚、新卡标记、累计抽数、下次抽卡时间和翻页按钮必须照常展示，禁止因此改为错误回复。
+- 内部原因只用于 §9.2 的诊断日志，禁止作为引擎错误码或发给玩家。
+- 降级只影响展示，禁止重新请求引擎、更换卡片或推算任何结果。
+- 缺图和不可读由定时 `health` 的图片检查发现并通知（《核心设计、日志与部署》§7.2），Bot 不另发管理员通知。
 
 <a id="bot-6-3"></a>
 
@@ -612,6 +655,7 @@ function cardMessage(card, color) {
 - 翻页时必须用 `attachments: []` 清空旧附件，并在 `files` 中传入新图，见 [Discord.js 消息编辑选项](https://discord.js.org/docs/packages/discord.js/main/InteractionEditReplyOptions:Interface)。
 - 翻页返回空结果时必须同时清空旧嵌入、附件和按钮。
 - 原消息编辑失败时必须记录脱敏诊断，禁止另发一条背包消息替代它。
+- 卡图按 §6.2 降级时，同样必须传 `attachments: []` 清除旧图，`files` 为空数组，按钮照常更新。
 
 下例在交互已确认且引擎响应已通过校验后调用。示例展开了 `formatters.js` 的日期转换，卡片与附件复用 `cardMessage.js`。`color` 为 §6.3 中当前稀有度的颜色，`components` 为按 §7.2 生成的按钮行数组。
 
@@ -626,7 +670,9 @@ async function editInventory(interaction, result, color, components) {
 
   const card = result.cards[0];
   const unix = Math.floor(Date.parse(card.first_obtained_at) / 1000);
-  const { embeds, files } = cardMessage(card, color);
+  const { embeds, files } = await cardMessage(
+    card, color, interaction.attachmentSizeLimit, logger
+  );
   embeds[0].addFields(
     { name: '系列', value: card.series },
     { name: '卡片编号', value: card.id },
@@ -709,6 +755,7 @@ async function editInventory(interaction, result, color, components) {
 - 错误类型必须按已验证的 `error_code` 判断，禁止将引擎 `message` 直接发送给玩家。
 - 错误码缺失或类型错误时必须按 §4.4 处理，禁止把格式错误的响应当成合法的未知错误码。
 - 进程或协议失败时禁止向玩家暴露原始 `stdout`、`stderr`、堆栈、路径、环境变量、配置或密钥。
+- §6.2 的卡图降级不是错误，不使用本表文案。玩家看到无图卡片和「卡图暂时无法显示，请联系管理员。」。
 
 <a id="bot-9-2"></a>
 
@@ -721,6 +768,7 @@ async function editInventory(interaction, result, color, components) {
 | 每次请求 | 必须按《核心设计、日志与部署》§7.1 记录请求字段 |
 | 调用异常 | 错误类型、可用的进程退出码、经过脱敏的诊断摘要 |
 | 排查需要时 | 文件路径、堆栈、协议校验失败原因 |
+| 卡图降级 | 卡片编号、§6.2 的内部原因，`too_large` 时另记文件字节数和当次上限 |
 | 禁止记录 | `DISCORD_TOKEN`、`ADMIN_WEBHOOK_URL`、完整环境文件、密钥、未经处理的完整配置 |
 
 - 四类 Bot 调用错误以及 `DB_ERROR`、`INTERNAL_ERROR` 必须保留足够的内部诊断信息。
@@ -786,7 +834,8 @@ async function editInventory(interaction, result, color, components) {
 | 抽卡成功 | 展示对应稀有度颜色、系列、卡名、新卡或重复卡标记和总抽数 |
 | 名称与附件 | 优先使用 `display_name`，缺省时使用 `name`。含空格、方括号或中文的本地文件名不进入附件名，附件名与图片地址一致 |
 | 图片扩展名 | 仅小写 `.png`、`.jpg`、`.jpeg` 通过。大写、混合大小写、不支持的格式或非法卡片编号均禁止上传 |
-| 图片大小 | 核对当次交互的附件上限，生成工具的边界测试见《SQL 与数据架构》§9.1 |
+| 图片大小 | 核对当次交互的附件上限，等于上限时正常上传，生成工具的边界测试见《SQL 与数据架构》§9.1 |
+| 卡图降级 | 图片缺失、不可读或超过当次上限时，新抽卡、当日取回、背包首次查询和翻页均展示无图卡片与「卡图暂时无法显示，请联系管理员。」，其余内容和按钮不变。翻页清除旧附件，诊断记录对应原因，不额外调用引擎 |
 | 当天已抽 | 卡池失效但引擎返回当日结果时仍展示 `today_card`，完整时间与相对时间使用相同的 Unix 秒值，只调用一次引擎 |
 | 当日响应异常 | 缺少当日卡片、卡片结构错误、缺少时间或时间无效时返回 `ENGINE_PROTOCOL_ERROR` |
 | 个人资料 | 默认查询自己，可选择其他用户，六项统计均来自引擎。未建档时展示返回的基础概率，`200`、`250` 分别显示为 2%、2.5%，另测 §5.2 的边界值 |
