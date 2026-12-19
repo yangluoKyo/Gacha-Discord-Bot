@@ -61,7 +61,7 @@
 | TASK-0407 | 五操作协议与依赖矩阵（Dependency Matrix）综合验证 | 待开始 | TASK-0310、TASK-0401、TASK-0402、TASK-0404、TASK-0406 | — |
 | TASK-0501 | 机器人（Bot）基础、环境与权限 | 待开始 | TASK-0407 | — |
 | TASK-0502 | 响应协议（Response Protocol）、错误映射（Error Mapping）与日志（Logging） | 待开始 | TASK-0501 | — |
-| [TASK-0503](tasks/TASK-0503.md) | ★ 系列标识与 `customId` 编码决定 | 待开始 | — | — |
+| [TASK-0503](tasks/TASK-0503.md) | ★ 系列标识与 `customId` 编码决定 | 进行中 | — | `task/TASK-0503-series-customid` |
 | TASK-0504 | 引擎调用器 `engineRunner.js` | 待开始 | TASK-0502 | — |
 | TASK-0505 | 卡片展示、附件与全部格式化函数 | 待开始 | TASK-0501、TASK-0510 | — |
 | TASK-0506 | `/draw` 命令 | 待开始 | TASK-0504、TASK-0505 | — |
