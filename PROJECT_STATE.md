@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段一进行中。** TASK-0101 至 TASK-0105 已合入 `main`，TASK-0106 待审查。正式号段尚未确定。
+**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段一进行中。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段审查结论为修复后通过，修复分支 `fix/phase-1` 待合并。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -12,7 +12,7 @@
 
 | 阶段与依据 | 范围 | 代码实现 | 测试与验收 |
 | --- | --- | --- | --- |
-| 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 生成工具与配置模板已合并，TASK-0106 待审查 | 内容工具本地 67/67 通过，阶段一待审查 |
+| 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 六项任务均已合并，审查修复（R1、R10）待合并 | 内容工具本地 68/68 通过（Windows 跳过 1 例仅限 POSIX 的用例），阶段一修复后通过 |
 | 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | 尚未开始 | 尚未开始 |
 | 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | 尚未开始 | 尚未开始 |
 | 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | 尚未开始 | 尚未开始 |
@@ -24,7 +24,7 @@
 
 ## 任务看板（Task Board）
 
-**五项 ★ 决定已合并（PR #2–#6）。阶段一 TASK-0106 待审查。** ★ 任务仅做设计决定（Design Decision），须列出原文冲突或缺口、影响、可选方案和建议，由用户明确批准后再同步权威章节。AI 不得自行定案或写代码。
+**五项 ★ 决定已合并（PR #2–#6）。阶段一审查修复待合并。** ★ 任务仅做设计决定（Design Decision），须列出原文冲突或缺口、影响、可选方案和建议，由用户明确批准后再同步权威章节。AI 不得自行定案或写代码。
 
 阶段一至六共 50 项，阶段七仅 TASK-0701。已取消的 2 项及协作准备 TASK-0100 不计入 51 项。任务拆分本身记录在 [TASK-0001](tasks/TASK-0001.md)。编号按所属阶段保留，执行顺序看前置列。阶段一已有详细规格，后续按 [TEMPLATE.md](tasks/TEMPLATE.md) 逐步补齐。
 
@@ -36,7 +36,7 @@
 | [TASK-0103](tasks/TASK-0103.md) | 图片解析与增量编号生成 | 待审查 | TASK-0101、TASK-0102 | [#10](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/10)（已合并，待用户标记） |
 | [TASK-0104](tasks/TASK-0104.md) | 全局校验与原子写入（Atomic Write） | 待审查 | TASK-0103 | [#11](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/11)（已合并，待用户标记） |
 | [TASK-0105](tasks/TASK-0105.md) | 卡池与游戏设置模板 | 待审查 | TASK-0101 | [#9](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/9)（已合并，待用户标记） |
-| [TASK-0106](tasks/TASK-0106.md) | 完整暂存布局与生成验证 | 待审查 | TASK-0104、TASK-0105 | [`task/TASK-0106-staging-validation`](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0106-staging-validation?expand=1) |
+| [TASK-0106](tasks/TASK-0106.md) | 完整暂存布局与生成验证 | 待审查 | TASK-0104、TASK-0105 | [#12](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/12)（已合并，待用户标记） |
 | TASK-0201 | C++ 构建系统（Build System） | 待开始 | TASK-0106 | — |
 | TASK-0202 | SQLite 连接与事务封装（Transaction Management） | 待开始 | TASK-0201 | — |
 | [TASK-0203](tasks/TASK-0203.md) | ★ 迁移校验和（Migration Checksum）规则 | 已完成 | — | #4 |
@@ -117,7 +117,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 ## 下一步与交接（Next Steps and Handoff）
 
 1. [TASK-0503](tasks/TASK-0503.md)、[TASK-0102](tasks/TASK-0102.md)、[TASK-0203](tasks/TASK-0203.md)、[TASK-0510](tasks/TASK-0510.md)、[TASK-0613](tasks/TASK-0613.md) 已依次合并（PR #2–#6）。0613 的完成标记由用户处理。
-2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。审查 [TASK-0106](tasks/TASK-0106.md)。
-3. TASK-0106 合并后开始 TASK-0201。D5 在首次正式内容准备前确认，实际内容发布演练留到 0608。
+2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
+3. 合并阶段一修复分支 `fix/phase-1` 后，由用户标记阶段一任务完成，再开始 TASK-0201。D5 在首次正式内容准备前确认，实际内容发布演练留到 0608。
 
-**最近交接（2026-12-19 · 阶段一独立审查）**　结论为**修复后通过**。基准 `3b12cd1`（PR #7 之后、#8 之前）至 `main` 的 `d774458`，TASK-0106 未合并，按分支 `31a997f` 审查。Windows Python 3.14.7 与 WSL Ubuntu 24.04 Python 3.12.3 下 `main` 57/57、0106 分支 67/67 通过，字节码编译与 pycodestyle 2.14.0 退出 0。须修复 1 项 High：R1 生成工具原子写入后 `cards.json`、`issued_series.json` 在 POSIX 下固定为 `0600`，违反 C§8.2，阶段六发布会在 C§6.7 第 4 步失败（TASK-0104）。另有 R2 流程项：TASK-0106 待合并。其余 R3–R10 为 Low，不阻塞，含临时文件残留、未 `fsync`、跨系列冲突用例只触发越界、未知字段静默丢弃、`pool.json` 模板随 D5 延期、配置反例未入库、0106 测试导入方式、任务与看板记录过期。问题与验收覆盖表见 TASK-0101 至 TASK-0106 的「审查记录」。未修改代码，未运行部署演练。下一步：合并 0106，在一个修复分支处理 R1 与 R10（其余按用户决定），复测后由用户标记阶段一完成。
+**最近交接（2026-12-19 · 阶段一审查修复）**　阶段一独立审查结论为修复后通过，问题与验收覆盖表见 TASK-0101 至 TASK-0106 的「审查记录」。按用户选择的默认范围，在 `fix/phase-1`（基于 `main` 的 `77f6c30`，已合入 `review/phase-1`）修复 R1 与 R10。R1：`tools/build_cards_json.py` 原子写入前设置临时文件权限，沿用原文件权限或按 umask 新建，新增仅 POSIX 运行的权限用例。修复前该用例在 WSL 失败，修复后 WSL Python 3.12.3 68/68 通过，Windows Python 3.14.7 68/68 通过（跳过 1 例）。编译与 pycodestyle 退出 0。R10：更新 TASK-0101、TASK-0103 至 TASK-0106 的 PR 与交接记录以及本文件看板。R2 已由 #12 合并解决。R3–R9 为 Low，未处理，保留在各任务审查记录中。未在树莓派上验证，也未执行部署演练，这两项属于阶段六。下一步：用户审阅并合并 `fix/phase-1`，标记阶段一完成后开始 TASK-0201。
