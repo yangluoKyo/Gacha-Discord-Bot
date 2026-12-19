@@ -6,7 +6,7 @@
 
 ## 设计基线（Design Baseline）
 
-《Discord.js》为 `2026.12.19` 版（TASK-0503，PR #2 已合并）。《SQL 与数据架构》《核心设计、日志与部署》由 TASK-0102 升为 `2026.12.19`（PR #3 已合并），《C++ 引擎》在 TASK-0203 分支上升为 `2026.12.19`（待合并）。C 管理核心规则与运维，S 管理数据，E 管理引擎，B 管理 Discord 交互。引擎协议版本（Protocol Version）为 `1`（E§3.6）。数据库结构版本（Schema Version）独立管理，目前尚未建库。E§4.4–4.5 中的示例数字不代表已应用版本。
+《Discord.js》为 `2026.12.19` 版（TASK-0503，PR #2 已合并）。《SQL 与数据架构》《核心设计、日志与部署》由 TASK-0102 升为 `2026.12.19`（PR #3 已合并），《C++ 引擎》由 TASK-0203 升为 `2026.12.19`（PR #4 已合并）。C 管理核心规则与运维，S 管理数据，E 管理引擎，B 管理 Discord 交互。引擎协议版本（Protocol Version）为 `1`（E§3.6）。数据库结构版本（Schema Version）独立管理，目前尚未建库。E§4.4–4.5 中的示例数字不代表已应用版本。
 
 ## 阶段与模块（Roadmap and Modules）
 
@@ -24,7 +24,7 @@
 
 ## 任务看板（Task Board）
 
-**TASK-0503 已合并，TASK-0101 可以开始。TASK-0102 已合并（PR #3）。TASK-0203、TASK-0510 已获批，待依次合并。** TASK-0613 可以讨论。★ 任务仅做设计决定（Design Decision），须列出原文冲突或缺口、影响、可选方案和建议，由用户明确批准后再同步权威章节。AI 不得自行定案或写代码。
+**TASK-0503 已合并，TASK-0101 可以开始。TASK-0102 已合并（PR #3）。TASK-0203（PR #4）、TASK-0510（PR #5）已合并。** TASK-0613 可以讨论。★ 任务仅做设计决定（Design Decision），须列出原文冲突或缺口、影响、可选方案和建议，由用户明确批准后再同步权威章节。AI 不得自行定案或写代码。
 
 阶段一至六共 50 项，阶段七仅 TASK-0701。已取消的 2 项及协作准备 TASK-0100 不计入 51 项。任务拆分本身记录在 [TASK-0001](tasks/TASK-0001.md)。编号按所属阶段保留，执行顺序看前置列。阶段一已有详细规格，后续按 [TEMPLATE.md](tasks/TEMPLATE.md) 逐步补齐。
 
@@ -39,7 +39,7 @@
 | [TASK-0106](tasks/TASK-0106.md) | 完整暂存布局与生成验证 | 待开始 | TASK-0104、TASK-0105 | — |
 | TASK-0201 | C++ 构建系统（Build System） | 待开始 | TASK-0106 | — |
 | TASK-0202 | SQLite 连接与事务封装（Transaction Management） | 待开始 | TASK-0201 | — |
-| [TASK-0203](tasks/TASK-0203.md) | ★ 迁移校验和（Migration Checksum）规则 | 待审查 | — | `task/TASK-0203-migration-checksum` |
+| [TASK-0203](tasks/TASK-0203.md) | ★ 迁移校验和（Migration Checksum）规则 | 已完成 | — | #4 |
 | TASK-0204 | 数据库迁移机制与表重建（Table Rebuild） | 待开始 | TASK-0202、TASK-0203 | — |
 | TASK-0205 | 初始数据库结构（Initial Schema） | 待开始 | TASK-0204 | — |
 | TASK-0206 | 数据库完整性与迁移验证 | 待开始 | TASK-0204、TASK-0205 | — |
@@ -68,10 +68,10 @@
 | TASK-0507 | `/inudoge profile` 命令 | 待开始 | TASK-0504、TASK-0505 | — |
 | TASK-0508 | `/inudoge inventory` 与无状态分页（Stateless Pagination） | 待开始 | TASK-0503、TASK-0504、TASK-0505、TASK-0507 | — |
 | TASK-0509 | 交互分派与完整模拟测试（Mock Tests） | 待开始 | TASK-0506、TASK-0507、TASK-0508 | — |
-| [TASK-0510](tasks/TASK-0510.md) | ★ 卡图缺失与附件超限的展示决定 | 待审查 | — | `task/TASK-0510-image-fallback` |
+| [TASK-0510](tasks/TASK-0510.md) | ★ 卡图缺失与附件超限的展示决定 | 已完成 | — | #5 |
 | TASK-0611 | 本地 · 共享函数、运维锁、启停与日志 | 待开始 | TASK-0509 | — |
 | TASK-0612 | 本地 · 通知、定时检查与六个 systemd 单元（systemd Units） | 待开始 | TASK-0611 | — |
-| [TASK-0613](tasks/TASK-0613.md) | ★ 内容恢复与 `data.base` 基线判定 | 待开始 | — | — |
+| [TASK-0613](tasks/TASK-0613.md) | ★ 内容恢复与 `data.base` 基线判定 | 进行中 | — | `task/TASK-0613-content-baseline` |
 | TASK-0602 | 本地 · 备份与恢复（Backup and Restore） | 待开始 | TASK-0611、TASK-0613 | — |
 | TASK-0603 | 本地 · 版本组装与安装流程 | 待开始 | TASK-0602、TASK-0612 | — |
 | TASK-0604 | 本地 · 内容发布（Content Publication） | 待开始 | TASK-0602、TASK-0603 | — |
@@ -108,7 +108,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 
 ## 待决事项（Open Decisions）
 
-D4 有一项 ★ 任务（D3、D1 已分别由 TASK-0503、TASK-0102 决定并合并，D2、D6 已分别由 TASK-0203、TASK-0510 决定、待合并），须在被影响的任务开始前获批。D5 在对应任务中确认。下表仅记录问题，具体规则以获批后的权威章节为准。
+D4 有一项 ★ 任务（D3、D1 已分别由 TASK-0503、TASK-0102 决定并合并，D2、D6 已分别由 TASK-0203、TASK-0510 决定并合并），须在被影响的任务开始前获批。D5 在对应任务中确认。下表仅记录问题，具体规则以获批后的权威章节为准。
 
 | 编号与涉及任务 | 待确认问题 | 依据 |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ D4 有一项 ★ 任务（D3、D1 已分别由 TASK-0503、TASK-0102 决定并�
 
 ## 下一步与交接（Next Steps and Handoff）
 
-1. [TASK-0503](tasks/TASK-0503.md)（D3）已按方案 A 合并（PR #2）。[TASK-0102](tasks/TASK-0102.md)（D1）已按方案 B 合并（PR #3）：内容内新增发号记录 `cards/issued_series.json`。[TASK-0203](tasks/TASK-0203.md)（D2）已获批方案 A：迁移校验和为原始字节的 SHA-256 小写十六进制，引擎自带实现，待用户审查合并。[TASK-0510](tasks/TASK-0510.md)（D6）已获批方案 A：卡图缺失、不可读或超过当次附件上限时展示无图卡片并记录诊断，分支基于 0203，须在 0203 之后合并。[TASK-0613](tasks/TASK-0613.md)（D4）无代码前置，获批并同步原文后解除 0602 的阻塞。
+1. [TASK-0503](tasks/TASK-0503.md)（D3）已按方案 A 合并（PR #2）。[TASK-0102](tasks/TASK-0102.md)（D1）已按方案 B 合并（PR #3）：内容内新增发号记录 `cards/issued_series.json`。[TASK-0203](tasks/TASK-0203.md)（D2）已获批方案 A：迁移校验和为原始字节的 SHA-256 小写十六进制，引擎自带实现（PR #4 已合并）。[TASK-0510](tasks/TASK-0510.md)（D6）已获批方案 A：卡图缺失、不可读或超过当次附件上限时展示无图卡片并记录诊断，PR #5 已合并。[TASK-0613](tasks/TASK-0613.md)（D4）无代码前置，获批并同步原文后解除 0602 的阻塞。
 2. 可以启动 [TASK-0101](tasks/TASK-0101.md)。D5 未确认时仅用隔离样例。0101 完成后可开始 0105 和 0103。
 3. 0103 完成后开始 0104，0104 与 0105 均完成后再做 0106。实际内容发布演练留到 0608。
 
