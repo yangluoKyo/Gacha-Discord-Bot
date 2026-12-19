@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct sqlite3;
 struct sqlite3_stmt;
@@ -95,6 +96,11 @@ public:
 
     // Executes one or more SQL statements that return no rows (e.g. a migration file).
     void exec(std::string_view sql);
+    // Executes a migration file's SQL (S§4.4 step 3) inside a transaction the caller
+    // already opened. Transaction control statements (BEGIN, COMMIT, END, ROLLBACK)
+    // are refused by an authorizer so the file cannot end that transaction; NUL
+    // bytes are refused because SQLite would silently stop reading at them.
+    void exec_script(std::string_view sql);
     // Prepares exactly one statement; trailing SQL is rejected.
     Statement prepare(std::string_view sql);
 
@@ -103,6 +109,13 @@ public:
     // sqlite3_db_readonly(db, "main") != 0.
     bool is_readonly() const;
     bool in_transaction() const;
+
+    // S§4.4 steps 1 and 7: "PRAGMA foreign_keys = ON/OFF;" outside a transaction,
+    // read back and confirmed. Throws DbError inside a transaction or on mismatch.
+    void set_foreign_keys(bool enabled);
+    bool foreign_keys_enabled();
+    // S§4.4 step 4: number of rows returned by "PRAGMA foreign_key_check;".
+    std::int64_t foreign_key_violations();
 
     // E§4.4 write permission probe: read-only flag check, BEGIN IMMEDIATE, then
     // ROLLBACK at once with nothing in between. Throws DbError on any failure.
@@ -132,5 +145,25 @@ private:
     Database& db_;
     bool active_ = false;
 };
+
+// ---- schema_migrations (S§4.1, E§5.6, E§6.6) ------------------------------
+
+struct AppliedMigration {
+    std::int64_t version = 0;
+    // The stored checksum, or an empty string when the stored value is not TEXT,
+    // so that a malformed record never matches (S§4.3).
+    std::string checksum;
+};
+
+// migrate only: CREATE TABLE IF NOT EXISTS schema_migrations (S§4.1).
+void ensure_schema_migrations(Database& db);
+// Highest applied version; 0 when the table is missing or empty. Never creates
+// the table, so business operations and health may call it (E§6.6).
+std::int64_t schema_version(Database& db);
+// All applied versions in ascending order. The table must exist.
+std::vector<AppliedMigration> applied_migrations(Database& db);
+// S§4.4 step 5: INSERT INTO schema_migrations (version, applied_at, checksum).
+void record_schema_migration(Database& db, std::int64_t version, std::string_view applied_at,
+                             std::string_view checksum);
 
 }  // namespace inudoge::db

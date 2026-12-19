@@ -211,6 +211,29 @@ void Database::exec(std::string_view sql) {
     }
 }
 
+namespace {
+
+int deny_transaction_control(void*, int action, const char*, const char*, const char*,
+                             const char*) {
+    return action == SQLITE_TRANSACTION ? SQLITE_DENY : SQLITE_OK;
+}
+
+}  // namespace
+
+void Database::exec_script(std::string_view sql) {
+    if (sql.find('\0') != std::string_view::npos) {
+        throw DbError(SQLITE_MISUSE, "exec_script: SQL contains a NUL byte");
+    }
+    sqlite3_set_authorizer(db_, deny_transaction_control, nullptr);
+    try {
+        exec(sql);
+    } catch (...) {
+        sqlite3_set_authorizer(db_, nullptr, nullptr);
+        throw;
+    }
+    sqlite3_set_authorizer(db_, nullptr, nullptr);
+}
+
 Statement Database::prepare(std::string_view sql) {
     sqlite3_stmt* stmt = nullptr;
     const char* tail = nullptr;
@@ -239,6 +262,34 @@ std::string Database::journal_mode() {
 bool Database::is_readonly() const { return sqlite3_db_readonly(db_, "main") != 0; }
 
 bool Database::in_transaction() const { return sqlite3_get_autocommit(db_) == 0; }
+
+void Database::set_foreign_keys(bool enabled) {
+    if (in_transaction()) {
+        // S§4.4: switching foreign_keys inside a transaction has no effect.
+        throw DbError(SQLITE_MISUSE, "set_foreign_keys: inside a transaction");
+    }
+    exec(enabled ? "PRAGMA foreign_keys = ON;" : "PRAGMA foreign_keys = OFF;");
+    if (foreign_keys_enabled() != enabled) {
+        throw DbError(SQLITE_ERROR, "set_foreign_keys: setting did not take effect");
+    }
+}
+
+bool Database::foreign_keys_enabled() {
+    Statement query = prepare("PRAGMA foreign_keys;");
+    if (!query.step()) {
+        throw DbError(SQLITE_ERROR, "foreign_keys: no result");
+    }
+    return query.column_int64(0) != 0;
+}
+
+std::int64_t Database::foreign_key_violations() {
+    Statement query = prepare("PRAGMA foreign_key_check;");
+    std::int64_t rows = 0;
+    while (query.step()) {
+        ++rows;
+    }
+    return rows;
+}
 
 void Database::probe_writable() {
     if (is_readonly()) {
@@ -287,6 +338,49 @@ void WriteTransaction::rollback() {
     if (db_.in_transaction()) {
         db_.exec("ROLLBACK;");
     }
+}
+
+// ---- schema_migrations ------------------------------------------------------
+
+void ensure_schema_migrations(Database& db) {
+    db.exec(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (\n"
+        "    version     INTEGER PRIMARY KEY,\n"
+        "    applied_at  TEXT NOT NULL,\n"
+        "    checksum    TEXT NOT NULL\n"
+        ");");
+}
+
+std::int64_t schema_version(Database& db) {
+    Statement exists = db.prepare(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations';");
+    if (!exists.step() || exists.column_int64(0) == 0) {
+        return 0;
+    }
+    Statement query = db.prepare("SELECT max(version) FROM schema_migrations;");
+    if (!query.step() || query.column_is_null(0)) {
+        return 0;
+    }
+    return query.column_int64(0);
+}
+
+std::vector<AppliedMigration> applied_migrations(Database& db) {
+    Statement query = db.prepare(
+        "SELECT version, CASE WHEN typeof(checksum) = 'text' THEN checksum ELSE '' END "
+        "FROM schema_migrations ORDER BY version;");
+    std::vector<AppliedMigration> rows;
+    while (query.step()) {
+        rows.push_back({query.column_int64(0), query.column_text(1)});
+    }
+    return rows;
+}
+
+void record_schema_migration(Database& db, std::int64_t version, std::string_view applied_at,
+                             std::string_view checksum) {
+    Statement insert = db.prepare(
+        "INSERT INTO schema_migrations (version, applied_at, checksum) "
+        "VALUES (:version, :applied_at, :checksum);");
+    insert.bind(1, version).bind(2, applied_at).bind(3, checksum).run();
 }
 
 }  // namespace inudoge::db
