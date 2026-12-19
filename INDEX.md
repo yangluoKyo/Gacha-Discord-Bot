@@ -59,7 +59,7 @@
 | `bot/services/`、`engineRunner.js`、`engineProtocol.js`、`EPIPE`、超时、队列、输出限制 | B§4.1–4.6 | B§3.2、E§2.3、E§3.5–3.7、S§2.6 |
 | `/draw`、`/inudoge profile`、`/inudoge inventory` | 分别读 B§5.1、B§5.2、B§5.3 | 分别对应 E§4.1、E§4.2、E§4.3，共用 B§1.1、B§4.4、B§8.1 |
 | `bot/presentation/`、`profileMessage.js`、`formatters.js` | B§5.1–5.2、B§6.1 | E§3.7、E§4.2、S§6.2–6.3 |
-| `cardMessage.js` 卡片消息、附件替换、颜色 | B§6.1–6.3、B§7.3 | S§5.2、S§8.2、E§4.1、E§4.3 |
+| `cardMessage.js` 卡片消息、附件替换、卡图降级、颜色 | B§6.1–6.3、B§7.3 | S§5.2、S§8.2、E§1.2、E§4.1、E§4.3、E§6.4、B§9.2 |
 | `inventoryPagination.js`、`customId`、按钮并发 | B§7.1–7.3 | B§5.3、B§8.2、S§6.1、E§10.3 |
 | `permissionService.js`、可见性、所有者检查 | B§8.1–8.2、B§1.1 | B§7.3、B§9.1 |
 | 错误码（Error Codes）、`errorMessages.js` 玩家文案、`logger.js` 诊断 | E§11.1–11.3、B§4.5、B§9.1–9.2 | E§3.5、B§4.4、C§7.1。生成工具另见 S§7.5 |
