@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段一尚未开始。** 仓库结构与原始设计文档的提交（Commit）为 `ef16c95`。已有空占位文件和第三方头文件，业务实现、项目测试与部署均尚未开始。
+**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段一进行中。** TASK-0101 已实现号段校验与本地测试入口，待审查。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -12,7 +12,7 @@
 
 | 阶段与依据 | 范围 | 代码实现 | 测试与验收 |
 | --- | --- | --- | --- |
-| 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 尚未开始 | 尚未开始 |
+| 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | TASK-0101 待审查，其余尚未开始 | TASK-0101 本地 18/18 通过，阶段一未验收 |
 | 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | 尚未开始 | 尚未开始 |
 | 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | 尚未开始 | 尚未开始 |
 | 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | 尚未开始 | 尚未开始 |
@@ -20,18 +20,18 @@
 | 六 · [生产部署（Production Deployment）](<docs/inudoge — 核心设计、日志与部署.md#core-10-6>) | Pi、systemd、安装更新、完整内容发布演练、日志通知、备份、恢复与回滚 | 尚未开始 | 尚未开始 |
 | 七 · [验收（Acceptance Tests）](<docs/inudoge — 核心设计、日志与部署.md#core-10-7>) | 按 C§9.1–9.6 逐项核验稳定版 | 尚未开始 | 尚未开始 |
 
-所有测试的编写与执行均尚未开始，包括内容与数据检查、引擎单元测试（Unit Tests）与集成测试（Integration Tests）、统计分布检验（Goodness-of-fit Test）、Bot 测试及部署演练。暂无通过或失败记录。
+`tests/run_all.py` 目前只接入内容工具测试（Content Tool Tests）。引擎和机器人测试、统计分布检验（Goodness-of-fit Test）尚未接入，目标设备部署演练（Deployment Rehearsal）单独执行。
 
 ## 任务看板（Task Board）
 
-**五项 ★ 决定已合并（PR #2–#6）。阶段一可从 TASK-0101 开始。** ★ 任务仅做设计决定（Design Decision），须列出原文冲突或缺口、影响、可选方案和建议，由用户明确批准后再同步权威章节。AI 不得自行定案或写代码。
+**五项 ★ 决定已合并（PR #2–#6）。阶段一 TASK-0101 待审查。** ★ 任务仅做设计决定（Design Decision），须列出原文冲突或缺口、影响、可选方案和建议，由用户明确批准后再同步权威章节。AI 不得自行定案或写代码。
 
 阶段一至六共 50 项，阶段七仅 TASK-0701。已取消的 2 项及协作准备 TASK-0100 不计入 51 项。任务拆分本身记录在 [TASK-0001](tasks/TASK-0001.md)。编号按所属阶段保留，执行顺序看前置列。阶段一已有详细规格，后续按 [TEMPLATE.md](tasks/TEMPLATE.md) 逐步补齐。
 
 | 编号 | 标题 | 状态 | 前置 | 分支 / PR |
 | --- | --- | --- | --- | --- |
 | [TASK-0100](tasks/TASK-0100.md) | 仓库结构加入 `tasks/` | 已完成 | — | #1 |
-| [TASK-0101](tasks/TASK-0101.md) | 号段登记与测试基础 | 待开始 | TASK-0503 | — |
+| [TASK-0101](tasks/TASK-0101.md) | 号段登记与测试基础 | 待审查 | TASK-0503 | [#8](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/8) |
 | [TASK-0102](tasks/TASK-0102.md) | ★ 首次发行与清单丢失判定 | 已完成 | — | #3 |
 | [TASK-0103](tasks/TASK-0103.md) | 图片解析与增量编号生成 | 待开始 | TASK-0101、TASK-0102 | — |
 | [TASK-0104](tasks/TASK-0104.md) | 全局校验与原子写入（Atomic Write） | 待开始 | TASK-0103 | — |
@@ -117,7 +117,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 ## 下一步与交接（Next Steps and Handoff）
 
 1. [TASK-0503](tasks/TASK-0503.md)、[TASK-0102](tasks/TASK-0102.md)、[TASK-0203](tasks/TASK-0203.md)、[TASK-0510](tasks/TASK-0510.md)、[TASK-0613](tasks/TASK-0613.md) 已依次合并（PR #2–#6）。0613 的完成标记由用户处理。
-2. 可以启动 [TASK-0101](tasks/TASK-0101.md)。D5 未确认时仅用隔离样例。0101 完成后可开始 0105 和 0103。
+2. 审查 [TASK-0101](tasks/TASK-0101.md)，合并后由用户标记完成。D5 未确认时仅用隔离样例。0101 完成后可开始 0105 和 0103。
 3. 0103 完成后开始 0104，0104 与 0105 均完成后再做 0106。实际内容发布演练留到 0608。
 
-**最近交接（2026-12-19）**　基于 `main` 的 `e6a282d`，已按批准的 A、A、A、B、A 修订 C、S、INDEX、TASK-0001、阶段一规格与 TASK-0613。隔离验收与正式交付分开，首次失败仅在确证未发行时整体重建，正式发布核对旧映射，恢复独立解包且每次仅允许一份发布准备，开放前完成归档验证。核对看板、章节、链接与差异，未运行项目测试或实机演练。当前会话无法写入 `.git`，修订留在本地工作区。下一项为 TASK-0101，D5 正式取值另待用户确认。
+**最近交接（2026-12-19）**　TASK-0101 基于 `main` 的 `3b12cd1`，新增系列号段校验、隔离样例和本地测试入口。Windows 下 Python 3.12.14 独立与统一入口均通过同一组 18 例，3.14.7 统一入口复测通过。编译与 pycodestyle 检查通过，环境失败及重试详见任务记录。D5 未定，正式登记保留 `{}`。尚未生成清单或执行部署演练（Deployment Rehearsal）。下一步审查 TASK-0101。

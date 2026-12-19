@@ -1,0 +1,10 @@
+{
+  "alpha": {
+    "start_id": 1000,
+    "reserved_count": 100
+  },
+  "beta": {
+    "start_id": 1100,
+    "reserved_count": 100
+  }
+}
