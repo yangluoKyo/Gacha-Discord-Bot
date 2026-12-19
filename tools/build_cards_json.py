@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 from collections.abc import Collection
@@ -313,13 +314,26 @@ def _validate_staging(series_dir: Path, manifest: dict, record: dict) -> bool:
     return series not in issued
 
 
+def _file_mode(path: Path) -> int:
+    # NamedTemporaryFile is always 0600 on POSIX. C§8.2 requires the service
+    # account to read staged content, so keep the old mode or apply the umask.
+    try:
+        return stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        return 0o666 & ~umask
+
+
 def _atomic_write(path: Path, data: bytes) -> None:
+    mode = _file_mode(path)
     stream = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     temporary = Path(stream.name)
     try:
         with stream:
             if stream.write(data) != len(data):
                 raise OSError(f"Incomplete write: {path}")
+        os.chmod(temporary, mode)
         os.replace(temporary, path)
     except BaseException:
         temporary.unlink(missing_ok=True)
