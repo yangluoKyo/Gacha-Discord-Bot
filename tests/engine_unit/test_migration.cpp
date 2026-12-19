@@ -1,7 +1,7 @@
 // TASK-0204: schema_migrations, migration.cpp orchestration and table rebuilds.
-// Each test uses its own temporary DB_PATH and MIGRATION_DIR; no production data
-// or repository migration files are touched. Only db.h is used to inspect the
-// database, so this file also checks that migration.h does not expose SQLite.
+// TASK-0205: initial schema, using a copy of the repository migration.
+// Each test uses its own temporary DB_PATH and MIGRATION_DIR and inspects the
+// database through db.h. This file also checks that migration.h does not expose SQLite.
 
 #include <doctest/doctest.h>
 
@@ -16,6 +16,7 @@
 #include <random>
 #include <regex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,7 @@
 namespace fs = std::filesystem;
 using inudoge::db::Database;
 using inudoge::db::DbError;
+using inudoge::db::EXPECTED_SCHEMA_VERSION;
 using inudoge::db::OpenMode;
 using inudoge::db::WriteTransaction;
 using inudoge::migration::MigrationError;
@@ -604,4 +606,206 @@ TEST_CASE("AC8 sha256.cpp and migration.cpp are in inudoge_core and use only db.
         CHECK(text.find("sqlite3.h") == std::string::npos);
         CHECK(text.find("sqlite3_") == std::string::npos);
     }
+}
+
+// ---- TASK-0205: the actual initial migration (S§2.1–2.5) ---------------------
+
+namespace {
+
+const fs::path initial_sql = fs::path(INUDOGE_ENGINE_SOURCE_DIR) / "sql" / "001_initial.sql";
+constexpr std::string_view player = "123456789012345678";
+constexpr std::string_view other = "123456789012345679";
+// kFixedTime is before the default 09:00 UTC reset.
+constexpr std::string_view game_day = "2026-08-15";
+constexpr std::string_view following_day = "2026-08-16";
+constexpr std::string_view next_time = "2026-08-17T02:15:31Z";
+
+Database initial_database(const TempDir& dir) {
+    fs::copy_file(initial_sql, dir.sql() / initial_sql.filename());
+    migration::run(dir.db(), dir.sql(), EXPECTED_SCHEMA_VERSION, fixed_clock());
+    return Database::open(dir.db(), OpenMode::ExistingOnly);
+}
+
+void add_player(Database& db, std::string_view user) {
+    db.prepare("INSERT INTO users(user_id, created_at, updated_at) VALUES (?1, ?2, ?2)")
+        .bind(1, user).bind(2, kFixedTime).run();
+}
+
+void collect(Database& db, std::string_view user, std::string_view time) {
+    db.prepare("INSERT INTO inventory(user_id, card_id, first_obtained_at) VALUES (?1, '9', ?2)")
+        .bind(1, user).bind(2, time).run();
+}
+
+void draw(Database& db, std::string_view user, std::string_view day, std::string_view time,
+          std::optional<int> rate = 200, int streak = 0, int is_new = 1) {
+    auto stmt = db.prepare(
+        "INSERT INTO draw_history(user_id, card_id, card_name, series, rarity, draw_day,"
+        " drawn_at, ur_rate_bp, non_ur_streak_before, is_new)"
+        " VALUES (?1, '9', 'Sample', 'series_01', 'R', ?2, ?3, ?4, ?5, ?6)");
+    stmt.bind(1, user).bind(2, day).bind(3, time);
+    if (rate) {
+        stmt.bind(4, *rate);
+    } else {
+        stmt.bind_null(4);
+    }
+    stmt.bind(5, streak).bind(6, is_new).run();
+}
+
+// A syntax or binding error must not count as a rejected row.
+void check_constraint(const std::function<void()>& action) {
+    try {
+        action();
+        FAIL_CHECK("expected SQLITE_CONSTRAINT");
+    } catch (const DbError& error) {
+        CHECK(error.sqlite_code() == 19);  // SQLITE_CONSTRAINT
+    }
+}
+
+}  // namespace
+
+TEST_CASE("0205 AC1 only the migration framework owns schema_migrations (S§4.1–4.3)") {
+    TempDir dir;
+    const auto bytes = read_text(initial_sql);
+    CHECK_FALSE(bytes.starts_with("\xEF\xBB\xBF"));
+    CHECK(bytes.find('\r') == std::string::npos);
+    {
+        auto db = Database::open(dir.db(), OpenMode::CreateIfMissing);
+        WriteTransaction tx(db);
+        db.exec_script(bytes);
+        CHECK_FALSE(table_exists(db, "schema_migrations"));
+        tx.rollback();
+    }
+
+    fs::copy_file(initial_sql, dir.sql() / initial_sql.filename());
+    const auto first = migration::run(dir.db(), dir.sql(), EXPECTED_SCHEMA_VERSION, fixed_clock());
+    CHECK(first.schema_version == 1);
+    CHECK(first.applied_count == 1);
+    const auto second = migration::run(dir.db(), dir.sql(), EXPECTED_SCHEMA_VERSION, fixed_clock());
+    CHECK(second.applied_count == 0);
+    const auto rows = history(dir.db());
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].version == 1);
+    CHECK(rows[0].checksum == inudoge::sha256::hex_digest(bytes));
+}
+
+TEST_CASE("0205 AC2 player defaults and constraints (S§2.2)") {
+    TempDir dir;
+    auto db = initial_database(dir);
+    add_player(db, player);
+    auto row = db.prepare("SELECT user_id, total_draws, non_ur_streak, last_draw_day FROM users");
+    REQUIRE(row.step());
+    CHECK(row.column_text(0) == player);
+    CHECK(row.column_int64(1) == 0);
+    CHECK(row.column_int64(2) == 0);
+    CHECK(row.column_is_null(3));
+    CHECK_FALSE(row.step());
+    check_constraint([&] { add_player(db, player); });
+    for (const auto* sql : {"UPDATE users SET total_draws = -1",
+                            "UPDATE users SET total_draws = NULL",
+                            "UPDATE users SET non_ur_streak = -1",
+                            "UPDATE users SET non_ur_streak = NULL",
+                            "UPDATE users SET created_at = NULL",
+                            "UPDATE users SET updated_at = NULL"}) {
+        CAPTURE(sql);
+        check_constraint([&] { db.prepare(sql).run(); });
+    }
+}
+
+TEST_CASE("0205 AC3 collection identity and cascading foreign keys (S§2.3–2.4)") {
+    TempDir dir;
+    auto db = initial_database(dir);
+    check_constraint([&] { collect(db, player, kFixedTime); });
+    check_constraint([&] { draw(db, player, game_day, kFixedTime); });
+    for (auto user : {player, other}) {
+        add_player(db, user);
+        collect(db, user, kFixedTime);
+        draw(db, user, game_day, kFixedTime);
+    }
+    check_constraint([&] { collect(db, player, next_time); });
+    db.prepare("INSERT INTO inventory VALUES (?1, '10', ?2)").bind(1, player).bind(2, next_time).run();
+    CHECK(scalar(db, "SELECT count(*) FROM inventory") == 3);
+    db.prepare("DELETE FROM users WHERE user_id = ?1").bind(1, other).run();
+    CHECK(scalar(db, "SELECT count(*) FROM inventory") == 2);
+    CHECK(scalar(db, "SELECT count(*) FROM draw_history") == 1);
+    CHECK(db.foreign_key_violations() == 0);
+    auto row = db.prepare("SELECT first_obtained_at FROM inventory WHERE card_id = '9'");
+    REQUIRE(row.step());
+    CHECK(row.column_text(0) == kFixedTime);
+}
+
+TEST_CASE("0205 AC4 persisted snapshot, streak and first-acquisition flag (S§2.4, C§9.4)") {
+    TempDir dir;
+    {
+        auto db = initial_database(dir);
+        add_player(db, player);
+        collect(db, player, kFixedTime);
+        check_constraint([&] { draw(db, player, game_day, kFixedTime, 200, -1); });
+        check_constraint([&] { draw(db, player, game_day, kFixedTime, 200, 0, 2); });
+        draw(db, player, game_day, kFixedTime, 200, 49);
+        db.prepare("DELETE FROM draw_history").run();
+        draw(db, player, following_day, next_time, 400, 50, 0);
+    }
+    auto db = Database::open(dir.db(), OpenMode::ExistingOnly);
+    auto row = db.prepare(
+        "SELECT h.id, h.user_id, h.card_id, h.card_name, h.series, h.rarity, h.draw_day,"
+        " h.drawn_at, h.ur_rate_bp, h.non_ur_streak_before, h.is_new, i.first_obtained_at"
+        " FROM draw_history h JOIN users USING(user_id) JOIN inventory i USING(user_id, card_id)");
+    REQUIRE(row.step());
+    CHECK(row.column_int64(0) == 2);
+    CHECK(row.column_text(1) == player);
+    CHECK(row.column_text(2) == "9");
+    CHECK(row.column_text(3) == "Sample");
+    CHECK(row.column_text(4) == "series_01");
+    CHECK(row.column_text(5) == "R");
+    CHECK(row.column_text(6) == following_day);
+    CHECK(row.column_text(7) == next_time);
+    CHECK(row.column_int64(8) == 400);
+    CHECK(row.column_int64(9) == 50);
+    CHECK(row.column_int64(10) == 0);
+    CHECK(row.column_text(11) == kFixedTime);
+}
+
+TEST_CASE("0205 AC5 history probability is required and bounded (S§6.2, S§9.1)") {
+    TempDir dir;
+    auto db = initial_database(dir);
+    add_player(db, player);
+    CHECK(scalar(db, "SELECT count(*) FROM pragma_table_info('draw_history')"
+                     " WHERE name = 'ur_rate_bp' AND type = 'INTEGER' AND [notnull] = 1") == 1);
+    check_constraint([&] { draw(db, player, game_day, kFixedTime, -1); });
+    check_constraint([&] { draw(db, player, game_day, kFixedTime, 10001); });
+    check_constraint([&] { draw(db, player, game_day, kFixedTime, std::nullopt); });
+    for (int rate : {0, 200, 10000}) {
+        CAPTURE(rate);
+        WriteTransaction tx(db);
+        draw(db, player, game_day, kFixedTime, rate);
+        CHECK(scalar(db, "SELECT ur_rate_bp FROM draw_history") == rate);
+        tx.rollback();
+    }
+}
+
+TEST_CASE("0205 AC6 history index order and one draw per player per game day (S§2.5)") {
+    TempDir dir;
+    auto db = initial_database(dir);
+    CHECK(scalar(db, "SELECT count(*) FROM pragma_index_list('draw_history')"
+                     " WHERE name = 'idx_draw_history_user_day' AND [unique] = 1") == 1);
+    auto keys = db.prepare("SELECT name, [desc] FROM pragma_index_xinfo(?1)"
+                           " WHERE [key] ORDER BY seqno");
+    for (bool daily : {false, true}) {
+        keys.bind(1, daily ? "idx_draw_history_user_day" : "idx_draw_history_user_time");
+        REQUIRE(keys.step());
+        CHECK(keys.column_text(0) == "user_id");
+        CHECK(keys.column_int64(1) == 0);
+        REQUIRE(keys.step());
+        CHECK(keys.column_text(0) == (daily ? "draw_day" : "drawn_at"));
+        CHECK(keys.column_int64(1) == (daily ? 0 : 1));
+        CHECK_FALSE(keys.step());
+        keys.reset();
+    }
+    add_player(db, player);
+    add_player(db, other);
+    draw(db, player, game_day, kFixedTime);
+    check_constraint([&] { draw(db, player, game_day, "2026-08-16T02:16:00Z"); });
+    draw(db, other, game_day, kFixedTime);
+    draw(db, player, following_day, next_time, 200, 1, 0);
+    CHECK(scalar(db, "SELECT count(*) FROM draw_history") == 3);
 }
