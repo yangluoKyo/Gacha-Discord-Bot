@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import runpy
 import shutil
 import subprocess
@@ -16,7 +17,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _MIB = 1024 * 1024
 
 
-class GenerationTest(unittest.TestCase):
+class StagedSeriesCase(unittest.TestCase):
     def setUp(self):
         self.repo = Path(self.enterContext(tempfile.TemporaryDirectory()))
         tools = self.repo / "tools"
@@ -38,10 +39,11 @@ class GenerationTest(unittest.TestCase):
             stream.truncate(size)
         return path
 
-    def snapshot(self):
+    def snapshot(self, root=None):
+        root = root or self.cards
         return {
-            path.relative_to(self.cards): path.read_bytes() if path.is_file() else None
-            for path in self.cards.rglob("*")
+            path.relative_to(root): path.read_bytes() if path.is_file() else None
+            for path in root.rglob("*")
         }
 
     def invoke(self, *args):
@@ -55,16 +57,19 @@ class GenerationTest(unittest.TestCase):
         )
 
     def stage(self, manifest, record):
-        # Simulate input from a previous release. The generator must not write.
+        # Simulate input from a previous release.
         self.manifest.write_text(json.dumps(manifest), encoding="utf-8")
         self.record.write_text(json.dumps(record), encoding="utf-8")
 
+
+class GenerationTest(StagedSeriesCase):
     def test_cli_one_staged_directory_only(self):
         self.image("[N]one.png")
-        before = self.snapshot()
+        expected, record = self.prepare(self.target)
         result = self.invoke(self.target.relative_to(self.repo))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(json.loads(self.manifest.read_bytes()), expected)
+        self.assertEqual(json.loads(self.record.read_bytes()), record)
         for args in ((), (self.target, "1000"), ("--start-id", "1", self.target)):
             with self.subTest(args=args):
                 self.assertEqual(self.invoke(*args).returncode, 2)
@@ -346,3 +351,284 @@ class GenerationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ISSUE_RECORD_MISMATCH"):
             self.prepare(self.target)
         self.assertFalse(self.record.exists())
+
+
+class ManifestWriteTest(StagedSeriesCase):
+    def setUp(self):
+        super().setUp()
+        self.image("[N]one.png")
+        self.main = self.tool["_main"]
+        self.other = self.cards / "beta"
+        self.other_manifest = self.other / "cards.json"
+
+    def stage_other(self):
+        self.other.mkdir()
+        (self.other / "[R]two.jpg").touch()
+        manifest, record = self.prepare(self.other)
+        self.other_manifest.write_text(json.dumps(manifest), encoding="utf-8")
+        self.record.write_text(json.dumps(record), encoding="utf-8")
+        return manifest
+
+    def reject_cli(self, message):
+        before = self.snapshot()
+        result = self.invoke(self.target)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def reject_in_process(self, message):
+        with redirect_stderr(io.StringIO()) as stderr:
+            self.assertNotEqual(self.main([str(self.target)]), 0)
+        self.assertIn(message, stderr.getvalue())
+
+    def reject_candidate(self, manifest, record, message):
+        before = self.snapshot()
+        with (
+            patch.dict(
+                self.main.__globals__, {"_prepare_series": lambda _: (manifest, record)}
+            ),
+            patch("os.replace") as replace,
+        ):
+            self.reject_in_process(message)
+            replace.assert_not_called()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_conflict_outside_active_pool(self):
+        manifest = self.stage_other()
+        manifest["cards"][0]["id"] = "1000"
+        self.other_manifest.write_text(json.dumps(manifest), encoding="utf-8")
+        config = self.cards.parent / "config"
+        config.mkdir()
+        fixture = _ROOT / "tests" / "fixtures" / "config" / "pool.json"
+        pool = Path(shutil.copy(fixture, config))
+        self.reject_cli("INVALID_CARD_ID")  # beta is inactive.
+        pool.write_text('{"series":{"alpha":{"active":true}}}', encoding="utf-8")
+        self.reject_cli("INVALID_CARD_ID")  # beta is absent.
+
+    def test_invalid_old_and_new_ids(self):
+        self.image("[R]two.jpg")
+        manifest, record = self.prepare(self.target)
+        for number in ("0", "001", "abc", 1001, "999", "1100", "1000"):
+            with self.subTest(number=number):
+                manifest["cards"][1]["id"] = number
+                self.reject_candidate(manifest, record, "INVALID_CARD_ID")
+                self.stage(manifest, record)
+                self.reject_cli("INVALID_CARD_ID")
+                self.manifest.unlink()
+                self.record.unlink()
+
+    def test_range_errors_before_write(self):
+        self.stage_other()
+        registry = json.loads(self.registry.read_bytes())
+        beta = registry.pop("beta")
+        self.registry.write_text(json.dumps(registry), encoding="utf-8")
+        self.reject_cli("CARD_RANGE_NOT_FOUND")
+        registry["beta"] = {**beta, "start_id": 1099}
+        self.registry.write_text(json.dumps(registry), encoding="utf-8")
+        self.reject_cli("CARD_ID_RANGE_OVERLAP")
+        registry["beta"] = beta
+        registry["alpha"]["reserved_count"] = 1
+        self.registry.write_text(json.dumps(registry), encoding="utf-8")
+        self.image("[R]extra.jpg")
+        self.reject_cli("CARD_ID_RANGE_EXHAUSTED")
+
+    def test_identity_and_metadata_cannot_change(self):
+        manifest, record = self.prepare(self.target)
+        original = manifest["cards"][0]
+        original.update(weight=3, display_name="original")
+        self.stage(manifest, record)
+        for edits in (
+            {"id": "1001"},
+            {"name": "other", "image_path": "[N]other.png"},
+            {"rarity": "R", "image_path": "[R]one.png"},
+            {"weight": 1},
+            {"display_name": "changed"},
+        ):
+            with self.subTest(edits=edits):
+                changed = {**manifest, "cards": [{**original, **edits}]}
+                self.reject_candidate(changed, record, "Changed published card")
+        del original["display_name"]
+        self.reject_candidate(manifest, record, "Changed published card")
+        self.reject_candidate({**manifest, "cards": []}, record, "Changed published")
+        self.reject_candidate({**manifest, "series": "beta"}, record, "Invalid")
+        self.reject_candidate(manifest, {"series": []}, "ISSUE_RECORD_MISMATCH")
+
+    def test_candidate_fields_paths_and_weights(self):
+        manifest, record = self.prepare(self.target)
+        original = manifest["cards"][0]
+        for invalid in (
+            {"name": ""},
+            {"name": 1},
+            {"rarity": "X"},
+            {"display_name": None},
+            {"image_path": "/[N]one.png"},
+            {"image_path": r"C:\[N]one.png"},
+            {"image_path": "../[N]one.png"},
+            {"image_path": "[N]a..b.png", "name": "a..b"},
+            *({"weight": w} for w in (0, 10001, 1.0, True, "1", None)),
+        ):
+            with self.subTest(invalid=invalid):
+                candidate = {**manifest, "cards": [{**original, **invalid}]}
+                self.reject_candidate(candidate, record, "Invalid")
+        renamed = {**original, "image_path": "[N]two.png", "name": "two"}
+        self.reject_candidate(
+            {**manifest, "cards": [renamed]}, record, "does not match"
+        )
+        for field in original:
+            with self.subTest(missing=field):
+                card = original.copy()
+                del card[field]
+                reason = "INVALID_CARD_ID" if field == "id" else "Invalid"
+                self.reject_candidate({**manifest, "cards": [card]}, record, reason)
+        for invalid in ({}, {"series": "alpha", "cards": {}}, {"cards": [1]}):
+            self.reject_candidate(invalid, record, "Invalid candidate")
+
+    def test_weights_and_repeat_generation(self):
+        for name in ("[N]two.jpg", "[N]three.png", "[SR]four.png"):
+            self.image(name)
+        manifest, record = self.prepare(self.target)
+        for card, weight in zip(manifest["cards"], (1, 1, 3, 10000), strict=True):
+            card["weight"] = weight
+        manifest["cards"][0]["display_name"] = "星"
+        self.stage(manifest, record)
+        before = self.record.read_bytes()
+        for _ in range(2):
+            result = self.invoke(self.target)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(self.manifest.read_bytes()), manifest)
+            self.assertEqual(self.record.read_bytes(), before)
+
+    def test_validation_failure_never_writes(self):
+        bad = self.image("[X]bad.jpg")
+        self.reject_cli("Invalid image filename")
+        bad.unlink()
+        self.stage(*self.prepare(self.target))
+        bad = self.image("[X]bad.jpg")
+        self.reject_cli("Invalid image filename")
+        bad.unlink()
+        (self.target / "[N]one.png").unlink()
+        self.reject_cli("PUBLISHED_CARD_MISSING")
+
+    def test_other_manifest_record_consistency(self):
+        self.stage(*self.prepare(self.target))
+        self.stage_other()
+        self.record.write_text('{"series":["alpha"]}', encoding="utf-8")
+        self.reject_cli("ISSUE_RECORD_MISMATCH")
+        self.record.write_text('{"series":["alpha","beta"]}', encoding="utf-8")
+        self.other_manifest.unlink()
+        self.reject_cli("PUBLISHED_MANIFEST_MISSING")
+        (self.other / "[R]two.jpg").unlink()
+        self.other.rmdir()
+        self.reject_cli("PUBLISHED_MANIFEST_MISSING")
+
+    def test_other_manifest_fields_and_duplicate_ids(self):
+        other = self.stage_other()
+        card = other["cards"][0]
+        for malformed, message in (
+            ([{**card, "weight": True}], "Invalid weight"),
+            ([{**card, "id": "1099"}], "INVALID_CARD_ID"),
+            (
+                [card, {**card, "name": "new", "image_path": "[R]new.jpg"}],
+                "INVALID_CARD_ID",
+            ),
+        ):
+            with self.subTest(cards=malformed):
+                data = {**other, "cards": malformed}
+                self.other_manifest.write_text(json.dumps(data), encoding="utf-8")
+                self.reject_cli(message)
+
+    def test_missing_target_directory(self):
+        self.record.write_text('{"series":["alpha"]}', encoding="utf-8")
+        (self.target / "[N]one.png").unlink()
+        self.target.rmdir()
+        self.reject_cli("PUBLISHED_MANIFEST_MISSING")
+
+    def test_atomic_order_and_scope(self):
+        self.stage_other()
+        runtime = self.repo / "data"
+        shutil.copytree(self.cards.parent, runtime)
+        sentinel = runtime / "cards" / "beta" / "cards.json"
+        sentinel.write_bytes(b"not valid staged input")
+        runtime_before = self.snapshot(runtime)
+        before = self.snapshot()
+        expected, record = self.prepare(self.target)
+        replace = os.replace
+        calls = []
+
+        def trace(source, destination):
+            self.assertEqual(source.parent, destination.parent)
+            self.assertNotEqual(source, destination)
+            calls.append((destination, json.loads(source.read_bytes())))
+            replace(source, destination)
+
+        with patch("os.replace", side_effect=trace):
+            self.assertEqual(self.main([str(self.target)]), 0)
+            self.assertEqual(calls, [(self.record, record), (self.manifest, expected)])
+            calls.clear()
+            self.assertEqual(self.main([str(self.target)]), 0)
+            self.assertEqual(calls, [(self.manifest, expected)])
+        self.assertEqual(json.loads(self.manifest.read_bytes()), expected)
+        self.assertEqual(json.loads(self.record.read_bytes()), record)
+        self.assertEqual(self.snapshot(runtime), runtime_before)
+        after = self.snapshot()
+        del after[self.manifest.relative_to(self.cards)]
+        del after[self.record.relative_to(self.cards)]
+        del before[self.record.relative_to(self.cards)]
+        self.assertEqual(after, before)
+
+    def test_first_replace_failure(self):
+        self.stage_other()
+        before = self.snapshot()
+        with patch("os.replace", side_effect=OSError("record failed")) as replace:
+            self.reject_in_process("record failed")
+            self.assertEqual(replace.call_count, 1)
+            self.assertEqual(replace.call_args.args[1], self.record)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_existing_manifest_write_interruption(self):
+        self.stage(*self.prepare(self.target))
+        self.image("[R]extra.jpg")
+        before = self.snapshot()
+        with patch("os.replace", side_effect=OSError("replace failed")):
+            self.reject_in_process("replace failed")
+        self.assertEqual(self.snapshot(), before)
+        with patch("tempfile.NamedTemporaryFile", side_effect=self.short_writer()):
+            self.reject_in_process("Incomplete write")
+        self.assertEqual(self.snapshot(), before)
+
+    def short_writer(self):
+        create = tempfile.NamedTemporaryFile
+
+        def create_stream(**kwargs):
+            stream = create(**kwargs)
+            if kwargs["dir"] == self.target:
+                write = stream.write
+                stream.write = lambda data: write(data[:3])
+            return stream
+
+        return create_stream
+
+    def check_interrupted_first_issue(self, message):
+        before = self.snapshot()
+        self.reject_in_process(message)
+        self.assertEqual(json.loads(self.record.read_bytes()), {"series": ["alpha"]})
+        after = self.snapshot()
+        del after[self.record.relative_to(self.cards)]
+        self.assertEqual(after, before)
+
+    def test_second_write_failure_blocks_retry(self):
+        with patch("tempfile.NamedTemporaryFile", side_effect=self.short_writer()):
+            self.check_interrupted_first_issue("Incomplete write")
+        self.reject_cli("PUBLISHED_MANIFEST_MISSING")
+
+    def test_second_replace_failure_blocks_retry(self):
+        replace = os.replace
+
+        def fail_manifest(source, destination):
+            if destination == self.manifest:
+                raise OSError("manifest failed")
+            replace(source, destination)
+
+        with patch("os.replace", side_effect=fail_manifest):
+            self.check_interrupted_first_issue("manifest failed")
+        self.reject_cli("PUBLISHED_MANIFEST_MISSING")
