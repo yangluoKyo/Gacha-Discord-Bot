@@ -31,7 +31,7 @@
 | 编号 | 标题 | 状态 | 前置 | 分支 / PR |
 | --- | --- | --- | --- | --- |
 | [TASK-0100](tasks/TASK-0100.md) | 仓库结构加入 `tasks/` | 已完成 | — | #1 |
-| [TASK-0101](tasks/TASK-0101.md) | 号段登记与测试基础 | 待审查 | TASK-0503 | `task/TASK-0101-card-ranges` |
+| [TASK-0101](tasks/TASK-0101.md) | 号段登记与测试基础 | 待审查 | TASK-0503 | [#8](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/8) |
 | [TASK-0102](tasks/TASK-0102.md) | ★ 首次发行与清单丢失判定 | 已完成 | — | #3 |
 | [TASK-0103](tasks/TASK-0103.md) | 图片解析与增量编号生成 | 待开始 | TASK-0101、TASK-0102 | — |
 | [TASK-0104](tasks/TASK-0104.md) | 全局校验与原子写入（Atomic Write） | 待开始 | TASK-0103 | — |
