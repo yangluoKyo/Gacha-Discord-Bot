@@ -40,7 +40,7 @@
 | 构建、`engine/CMakeLists.txt`、`engine/third_party/`、`inudoge_core`、`inudoge_engine` | E§2.1、E§5.1 | E§12.1、C§8.4、C§9.2 |
 | `db.cpp`、连接与锁等待 | E§5.6、S§2.6 | E§2.2、B§4.3 |
 | `001_initial.sql`、三张业务表、索引 | S§2.1–2.5 | S§4.1、S§6.1–6.3、E§5.6 |
-| 迁移（Migration）、`migration.cpp`、`actions/migrate.cpp`、版本校验与表重建 | E§5.12、S§4.1–4.5 | E§4.5、E§5.6、E§6.6，失败恢复 C§8.8–8.9 |
+| 迁移（Migration）、`migration.cpp`、`actions/migrate.cpp`、`sha256.cpp`、版本校验、迁移校验和与表重建 | E§5.12、S§4.1–4.5 | E§4.5、E§5.6、E§6.6、E§12.1，失败恢复 C§8.8–8.9 |
 | 进程协议（Process Protocol）、版本与响应 | E§3.1–3.7 | B§4.1–4.5、C§8.4 |
 | `main.cpp`、`parser.cpp`、`normalize.cpp`、`validator.cpp`、`actions.h` | E§5.2–5.5、E§6.1 | E§1.2、E§5.11，字段按 E§4.1–4.5 选对应操作 |
 | `card_repository.cpp`、`pool.cpp`、缺图与下架 | E§5.7–5.8、E§6.3–6.5 | E§1.2、S§5.2–5.3、C§2.6 |
