@@ -10,6 +10,7 @@ add_executable(inudoge_engine_tests
     test_rng.cpp
     test_distribution.cpp
     test_db.cpp
+    test_draw_db.cpp
     test_db_header.cpp
     test_sha256.cpp
     test_migration.cpp

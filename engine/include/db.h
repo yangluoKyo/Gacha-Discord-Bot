@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -13,6 +14,11 @@
 
 struct sqlite3;
 struct sqlite3_stmt;
+
+namespace inudoge {
+struct Card;
+struct GameTime;
+}
 
 namespace inudoge::db {
 
@@ -153,6 +159,33 @@ private:
     Database& db_;
     bool active_ = false;
 };
+
+// ---- draw (S§3.1–3.2) -----------------------------------------------------
+
+struct DrawPlayer {
+    std::string user_id;
+    std::int64_t total_draws;
+    std::int64_t non_ur_streak;
+    std::optional<std::string> last_draw_day;
+};
+
+struct DrawUpdate {
+    std::int64_t total_draws;
+    std::int64_t non_ur_streak;
+    bool is_new;
+};
+
+// The caller owns one WriteTransaction from before reading GameTime through
+// commit or rollback. Only draw may create a missing player.
+DrawPlayer load_draw_player(Database& db, std::string_view user_id, const GameTime& time);
+// Called when last_draw_day matches. Missing history is a database error.
+std::string daily_card_id(Database& db, std::string_view user_id, std::string_view draw_day);
+DrawUpdate record_draw(Database& db, const DrawPlayer& before, const GameTime& time,
+                       const Card& card, int ur_rate_bp);
+// Accept the exact result type of ur_rate_bp(), never an implicit narrowing
+// conversion (including floating point or bool) before validation.
+template <typename T>
+DrawUpdate record_draw(Database&, const DrawPlayer&, const GameTime&, const Card&, T) = delete;
 
 // ---- schema_migrations (S§4.1, E§5.6, E§6.6) ------------------------------
 
