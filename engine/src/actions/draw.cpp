@@ -4,9 +4,10 @@
 #include "errors.h"
 #include "paths.h"
 #include "pool.h"
+#include "probability.h"
+#include "rng.h"
 
 #include <array>
-#include <stdexcept>
 
 namespace inudoge::actions {
 namespace {
@@ -37,6 +38,41 @@ DrawAttempt::DrawAttempt(db::Database& connection, std::string_view user_id, int
     }
 }
 
+nlohmann::json draw_for_player(db::Database& connection, const std::filesystem::path& data_dir,
+                               std::string_view user_id, const GameClock& clock, UniformInt rng) {
+    const auto settings = load_settings(data_dir);
+    DrawAttempt attempt(connection, user_id, settings.daily_reset_utc_hour, clock);
+    if (attempt.today_id) {
+        const auto cards = load_cards(data_dir);
+        auto result = failure("ALREADY_DREW_TODAY");
+        result["today_card"] = card_json(resolve_card(cards, *attempt.today_id));
+        result["next_draw_at"] = attempt.time.next_draw_at;
+        return result;
+    }
+
+    const auto enabled = load_pool(data_dir);
+    const auto cards = load_cards(data_dir);
+    check_images(cards, &enabled);
+    const auto pool = build_active_pool(cards, enabled, settings);
+
+    const int rate = ur_rate_bp(settings, attempt.player.non_ur_streak);
+    if (!rng) {
+        rng = make_rng();
+    }
+    const auto& candidates = pool.at(roll_rarity(settings, rate, rng));
+    const auto index = roll_card(candidates.weights, rng);
+    const auto& card = resolve_card(cards, candidates.ids.at(index));
+    const auto after = db::record_draw(connection, attempt.player, attempt.time, card, rate);
+    const int next_rate = ur_rate_bp(settings, after.non_ur_streak);
+    attempt.transaction.commit();
+
+    return {
+        {"ok", true}, {"user_id", user_id}, {"card", card_json(card)},
+        {"draw", {{"is_new", after.is_new}, {"ur_rate_bp", rate}, {"next_ur_rate_bp", next_rate}}},
+        {"stats", {{"total_draws", after.total_draws}, {"non_ur_streak", after.non_ur_streak}}},
+    };
+}
+
 nlohmann::json draw(const Command& command) {
     const auto database = database_path();
     if (!database.error.empty()) {
@@ -51,19 +87,8 @@ nlohmann::json draw(const Command& command) {
         if (const auto error = check_player_schema(connection); !error.empty()) {
             return failure(error);
         }
-        const auto settings = load_settings(data.path);
         const auto& user_id = command.fields.at("user_id").get_ref<const std::string&>();
-        DrawAttempt attempt(connection, user_id, settings.daily_reset_utc_hour);
-        if (attempt.today_id) {
-            const auto cards = load_cards(data.path);
-            auto result = failure("ALREADY_DREW_TODAY");
-            result["today_card"] = card_json(resolve_card(cards, *attempt.today_id));
-            result["next_draw_at"] = attempt.time.next_draw_at;
-            return result;
-        }
-
-        // TASK-0309 continues here in the same transaction, using attempt.time.
-        throw std::logic_error("new draw pending TASK-0309");
+        return draw_for_player(connection, data.path, user_id, std::chrono::system_clock::now);
     } catch (const SettingsError&) {
         return failure("CONFIG_ERROR");
     } catch (const ContentError& error) {
