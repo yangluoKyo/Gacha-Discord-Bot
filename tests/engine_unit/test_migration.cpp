@@ -104,17 +104,9 @@ Options fixed_clock() {
     return options;
 }
 
-Options rebuild_versions(std::vector<std::int64_t> versions) {
-    Options options = fixed_clock();
-    options.rebuilds_tables = [versions](const MigrationFile& file, std::string_view) {
-        for (std::int64_t v : versions) {
-            if (file.version == v) {
-                return true;
-            }
-        }
-        return false;
-    };
-    return options;
+// S§4.2: the first line that marks a table-rebuild migration.
+std::string marked(const std::string& sql) {
+    return std::string(migration::kRebuildMarker) + "\n" + sql;
 }
 
 std::int64_t scalar(Database& db, const std::string& sql) {
@@ -514,9 +506,9 @@ TEST_CASE("AC7 table rebuild switches foreign keys outside the transaction (S§4
     dir.write("002_child.sql", kV2);
 
     SUBCASE("a correct rebuild succeeds, keeps references and turns foreign keys back on") {
-        dir.write("003_rebuild.sql", kRebuildParent);
+        dir.write("003_rebuild.sql", marked(kRebuildParent));
         auto db = Database::open(dir.db(), OpenMode::CreateIfMissing);
-        const Result result = migration::run(db, dir.sql(), 3, rebuild_versions({3}));
+        const Result result = migration::run(db, dir.sql(), 3, fixed_clock());
         CHECK(result.applied_count == 3);
         CHECK(db.foreign_keys_enabled());
         CHECK(db.foreign_key_violations() == 0);
@@ -529,18 +521,30 @@ TEST_CASE("AC7 table rebuild switches foreign keys outside the transaction (S§4
         CHECK_THROWS_AS(db.exec("INSERT INTO child VALUES (12, 99);"), DbError);
     }
 
-    SUBCASE("the same rebuild with foreign keys left on is refused") {
+    SUBCASE("the same rebuild without the marker is refused at DROP TABLE") {
         dir.write("003_rebuild.sql", kRebuildParent);
         auto db = Database::open(dir.db(), OpenMode::CreateIfMissing);
         CHECK(migration_error([&] { migration::run(db, dir.sql(), 3, fixed_clock()); }) ==
               kMigration);
         CHECK(inudoge::db::schema_version(db) == 2);
+        CHECK(db.foreign_keys_enabled());
+        CHECK_FALSE(table_exists(db, "parent_new"));
+        CHECK(scalar(db, "SELECT count(*) FROM child;") == 2);
+    }
+
+    SUBCASE("an unmarked migration may not drop even an unreferenced table") {
+        dir.write("003_drop.sql", "CREATE TABLE scratch (x INTEGER);\nDROP TABLE scratch;\n");
+        auto db = Database::open(dir.db(), OpenMode::CreateIfMissing);
+        CHECK(migration_error([&] { migration::run(db, dir.sql(), 3, fixed_clock()); }) ==
+              kMigration);
+        CHECK(inudoge::db::schema_version(db) == 2);
+        CHECK_FALSE(table_exists(db, "scratch"));
     }
 
     SUBCASE("foreign_key_check violations fail the version and restore foreign keys") {
-        dir.write("003_rebuild.sql", kRebuildParentLosingRows);
+        dir.write("003_rebuild.sql", marked(kRebuildParentLosingRows));
         auto db = Database::open(dir.db(), OpenMode::CreateIfMissing);
-        CHECK(migration_error([&] { migration::run(db, dir.sql(), 3, rebuild_versions({3})); }) ==
+        CHECK(migration_error([&] { migration::run(db, dir.sql(), 3, fixed_clock()); }) ==
               kMigration);
         CHECK(db.foreign_keys_enabled());
         CHECK_FALSE(db.in_transaction());
@@ -551,28 +555,32 @@ TEST_CASE("AC7 table rebuild switches foreign keys outside the transaction (S§4
     }
 
     SUBCASE("an SQL error during a rebuild also restores foreign keys") {
-        dir.write("003_rebuild.sql", "CREATE TABLE parent_new (id INTEGER);\nSELECT * FROM nope;\n");
+        dir.write("003_rebuild.sql",
+                  marked("CREATE TABLE parent_new (id INTEGER);\nSELECT * FROM nope;\n"));
         auto db = Database::open(dir.db(), OpenMode::CreateIfMissing);
-        CHECK(migration_error([&] { migration::run(db, dir.sql(), 3, rebuild_versions({3})); }) ==
+        CHECK(migration_error([&] { migration::run(db, dir.sql(), 3, fixed_clock()); }) ==
               kMigration);
         CHECK(db.foreign_keys_enabled());
         CHECK_FALSE(table_exists(db, "parent_new"));
     }
 
-    SUBCASE("the classifier sees each pending file once and its exact bytes") {
-        dir.write("003_rebuild.sql", kRebuildParent);
-        std::vector<std::pair<std::int64_t, std::string>> seen;
-        Options options = fixed_clock();
-        options.rebuilds_tables = [&](const MigrationFile& file, std::string_view sql) {
-            seen.emplace_back(file.version, std::string(sql));
-            return file.version == 3;
-        };
-        migration::run(dir.db(), dir.sql(), 3, options);
-        REQUIRE(seen.size() == 3);
-        CHECK(seen[2] == std::make_pair(std::int64_t{3}, kRebuildParent));
+    SUBCASE("only an exact first line counts as the rebuild marker (S§4.2)") {
+        using migration::is_rebuild_migration;
+        CHECK(migration::kRebuildMarker == "-- inudoge:rebuild-tables");
+        CHECK(is_rebuild_migration(marked(kRebuildParent)));
+        CHECK(is_rebuild_migration("-- inudoge:rebuild-tables"));
+        CHECK_FALSE(is_rebuild_migration(kRebuildParent));
+        CHECK_FALSE(is_rebuild_migration(""));
+        CHECK_FALSE(is_rebuild_migration(" -- inudoge:rebuild-tables\n"));
+        CHECK_FALSE(is_rebuild_migration("-- inudoge:rebuild-tables \n"));
+        CHECK_FALSE(is_rebuild_migration("-- inudoge:rebuild-tables-x\n"));
+        CHECK_FALSE(is_rebuild_migration("-- INUDOGE:REBUILD-TABLES\n"));
+        CHECK_FALSE(is_rebuild_migration("-- inudoge:rebuild-tables\r\n"));
+        CHECK_FALSE(is_rebuild_migration("\n-- inudoge:rebuild-tables\n"));
+        CHECK_FALSE(is_rebuild_migration("SELECT 1;\n-- inudoge:rebuild-tables\n"));
     }
 
-    SUBCASE("without a classifier no file is treated as a rebuild") {
+    SUBCASE("an unmarked migration runs with foreign keys on") {
         dir.write("003_plain.sql", kV3);
         auto db = Database::open(dir.db(), OpenMode::CreateIfMissing);
         migration::run(db, dir.sql(), 3, fixed_clock());
@@ -673,7 +681,7 @@ TEST_CASE("0205 AC1 only the migration framework owns schema_migrations (S§4.1�
     {
         auto db = Database::open(dir.db(), OpenMode::CreateIfMissing);
         WriteTransaction tx(db);
-        db.exec_script(bytes);
+        db.exec_script(bytes, inudoge::db::DropTables::Refuse);
         CHECK_FALSE(table_exists(db, "schema_migrations"));
         tx.rollback();
     }
@@ -966,8 +974,8 @@ TEST_CASE("0206 AC5 rebuilding users protects both cascading child tables (S§4.
     seed_player(db);
     const auto before = history(dir.db());
     REQUIRE(before.size() == 1);
-    // Synthetic version 2, classified only by the test hook. Dropping users with
-    // foreign keys enabled would cascade to inventory and draw_history.
+    // Synthetic version 2. Dropping users with foreign keys enabled would cascade
+    // to inventory and draw_history, so only the marked file may run.
     const std::string rebuild =
         "CREATE TABLE users_new (user_id TEXT PRIMARY KEY,"
         " total_draws INTEGER NOT NULL DEFAULT 0 CHECK(total_draws >= 0),"
@@ -977,20 +985,27 @@ TEST_CASE("0206 AC5 rebuilding users protects both cascading child tables (S§4.
         "DROP TABLE users;"
         "ALTER TABLE users_new RENAME TO users;";
     SUBCASE("valid rebuild and rerun") {
-        dir.write("002_rebuild.sql", rebuild);
-        const auto result = migration::run(db, dir.sql(), 2, rebuild_versions({2}));
+        dir.write("002_rebuild.sql", marked(rebuild));
+        const auto result = migration::run(db, dir.sql(), 2, fixed_clock());
         CHECK(result.applied_count == 1);
         CHECK(result.schema_version == 2);
-        CHECK(migration::run(db, dir.sql(), 2, rebuild_versions({2})).applied_count == 0);
+        CHECK(migration::run(db, dir.sql(), 2, fixed_clock()).applied_count == 0);
         const auto after = history(dir.db());
         REQUIRE(after.size() == 2);
         CHECK(after.front() == before.front());
     }
     SUBCASE("orphaned rows abort the rebuild") {
-        dir.write("002_rebuild.sql", rebuild + "DELETE FROM users;");
-        CHECK(migration_error([&] { migration::run(db, dir.sql(), 2, rebuild_versions({2})); }) ==
+        dir.write("002_rebuild.sql", marked(rebuild + "DELETE FROM users;"));
+        CHECK(migration_error([&] { migration::run(db, dir.sql(), 2, fixed_clock()); }) ==
               kMigration);
         CHECK(history(dir.db()) == before);
+    }
+    SUBCASE("an unmarked rebuild is refused instead of cascading (review R1)") {
+        dir.write("002_rebuild.sql", rebuild);
+        CHECK(migration_error([&] { migration::run(db, dir.sql(), 2, fixed_clock()); }) ==
+              kMigration);
+        CHECK(history(dir.db()) == before);
+        CHECK_FALSE(table_exists(db, "users_new"));
     }
     CHECK_FALSE(db.in_transaction());
     CHECK(db.foreign_keys_enabled());

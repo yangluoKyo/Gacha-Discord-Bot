@@ -74,8 +74,7 @@ struct Pending {
 
 void apply_one(db::Database& db, const Pending& pending, const Options& options) {
     const std::int64_t version = pending.file.version;
-    const bool rebuild =
-        options.rebuilds_tables && options.rebuilds_tables(pending.file, pending.sql);
+    const bool rebuild = is_rebuild_migration(pending.sql);
     const std::string applied_at = options.applied_at ? options.applied_at() : utc_now();
 
     // S§4.4 step 1: outside the transaction, before BEGIN.
@@ -89,7 +88,9 @@ void apply_one(db::Database& db, const Pending& pending, const Options& options)
         // beyond busy_timeout is reported here as DbError (DB_ERROR, E§2.2).
         db::WriteTransaction transaction(db);
         try {
-            db.exec_script(pending.sql);  // Step 3.
+            // Step 3. Unmarked migrations are refused at DROP TABLE (S§4.4).
+            db.exec_script(pending.sql,
+                           rebuild ? db::DropTables::Allow : db::DropTables::Refuse);
             if (rebuild && db.foreign_key_violations() > 0) {  // Step 4.
                 fail("migration " + std::to_string(version) +
                      " left foreign key violations (PRAGMA foreign_key_check)");
@@ -124,6 +125,10 @@ void apply_one(db::Database& db, const Pending& pending, const Options& options)
 
 MigrationError::MigrationError(Kind kind, const std::string& message)
     : std::runtime_error(message), kind_(kind) {}
+
+bool is_rebuild_migration(std::string_view sql) {
+    return sql.substr(0, sql.find('\n')) == kRebuildMarker;
+}
 
 std::string utc_now() {
     using namespace std::chrono;
