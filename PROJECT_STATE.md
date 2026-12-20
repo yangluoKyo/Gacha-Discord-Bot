@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段二进行中。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复分支 `fix/phase-2` 待合并。正式号段尚未确定。
+**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段三进行中。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 待审查。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 六项任务及审查修复（R1、R10，#14）均已合并 | 内容工具本地 68/68 通过（Windows 跳过 1 例仅限 POSIX 的用例），阶段一修复后通过 |
 | 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | TASK-0201 CMake 三目标与 doctest 骨架已合并（#15）；TASK-0202 `db.h`/`db.cpp` 连接与事务封装已合并（#16）；TASK-0204 迁移机制已合并（#17）；TASK-0205 初始结构与目标版本 1 已合并（#18） | TASK-0206 已合并（#19），阶段二审查结论为通过。WSL 构建 0 警告，CTest 1/1（43 例、747 条断言）通过。审查修复实现 D7 重建标记，修复后 43 例、797 条断言通过 |
-| 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | 尚未开始 | 尚未开始 |
+| 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | TASK-0301 解析、规范化与请求校验待审查 | CTest 1/1，49 例、1109 条断言通过 |
 | 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | 尚未开始 | 尚未开始 |
 | 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | 尚未开始 | 尚未开始 |
 | 六 · [生产部署（Production Deployment）](<docs/inudoge — 核心设计、日志与部署.md#core-10-6>) | Pi、systemd、安装更新、完整内容发布演练、日志通知、备份、恢复与回滚 | 尚未开始 | 尚未开始 |
@@ -43,7 +43,7 @@
 | [TASK-0204](tasks/TASK-0204.md) | 数据库迁移机制与表重建（Table Rebuild） | 待审查 | TASK-0202、TASK-0203 | [#17](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/17)（已合并，待用户标记） |
 | [TASK-0205](tasks/TASK-0205.md) | 初始数据库结构（Initial Schema） | 待审查 | TASK-0204 | [#18](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/18)（已合并，待用户标记） |
 | [TASK-0206](tasks/TASK-0206.md) | 数据库完整性与迁移验证 | 待审查 | TASK-0204、TASK-0205 | [#19](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/19)（已合并，待用户标记） |
-| TASK-0301 | 请求解析与规范化（Parsing and Normalization） | 待开始 | TASK-0206 | — |
+| [TASK-0301](tasks/TASK-0301.md) | 请求解析与规范化（Parsing and Normalization） | 待审查 | TASK-0206 | [比较分支](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0301-request-parsing?expand=1) |
 | TASK-0302 | 引擎协议（Engine Protocol）与集成测试框架（Integration Test Framework） | 待开始 | TASK-0301 | — |
 | TASK-0303 | 游戏时钟（Game Clock） | 待开始 | TASK-0206 | — |
 | TASK-0304 | 游戏设置加载与完整校验 | 待开始 | TASK-0206 | — |
@@ -118,9 +118,11 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 
 1. [TASK-0503](tasks/TASK-0503.md)、[TASK-0102](tasks/TASK-0102.md)、[TASK-0203](tasks/TASK-0203.md)、[TASK-0510](tasks/TASK-0510.md)、[TASK-0613](tasks/TASK-0613.md) 已依次合并（PR #2–#6）。0613 的完成标记由用户处理。
 2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
-3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二审查结论为通过，修复分支 `fix/phase-2` 合并后由用户标记阶段二完成，再开始 TASK-0301。D5 在首次正式内容准备前确认。
+3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二审查结论为通过，修复已合并（#20），完成标记由用户处理。D5 在首次正式内容准备前确认。
 
-**最近交接（2026-12-19 · 阶段二审查修复）**　阶段二（TASK-0201 至 TASK-0206，`389f991..bfce845`）独立审查结论为**通过**，没有 Critical 或 High，各任务的覆盖表与修复结果见对应任务的「审查记录」。用户在 2026-12-19 批准三项建议，修复在 `fix/phase-2` 完成（基于 `main` 的 `bfce845`，已合入 `review/phase-2`）。D7：先同步 S§4.2、S§4.4、S§9.1 与 E§4.5、E§5.12、E§11.2、E§12.2，再实现。第一行恰为 `-- inudoge:rebuild-tables` 的迁移按重建处理；未标记的迁移删除表时，授权回调拒绝并返回 `MIGRATION_ERROR`；测试注入钩子已删除。验证环境 WSL2 Ubuntu 24.04、CMake 3.28.3、g++ 13.3.0、SQLite 3.45.1：Release `--clean-first` 构建 0 警告，CTest 1/1 通过，doctest 43 例、797 条断言全部通过，0 跳过；WSL `run_all.py` 68/68 通过；`/tmp` 无残留。变异检查在临时副本中进行：关闭删除表防护后 2 例、7 条断言失败；忽略标记后 2 例失败。未运行：Windows 原生构建（无 CMake）、Pi、进程级黑盒测试。
+**最近交接（2026-12-19 · TASK-0301）**　基于 `main` 的 `37035bf`，在 `task/TASK-0301-request-parsing` 完成 parser、normalize、validator 和 6 组单元测试。WSL Release 构建无警告，CTest 1/1 通过（49 例、1109 条断言），内容工具 68/68 通过，GCC 静态检查通过。未运行进程集成测试（0302）及 Pi 演练。无新增待决项。Windows 和 WSL 均无 `gh`，按约定提供分支比较链接。
+
+**阶段二审查跟踪**
 
 | 编号 | 任务 | 级别 | 问题 | 处理结果 |
 | --- | --- | --- | --- | --- |
@@ -133,4 +135,4 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 | R7 | 0204 | Low | 迁移目录缺失时留下版本 0 的空库 | 未处理，0406 先校验路径 |
 | R8 | 0206 | Low | 尚未进行进程级验证 | 留给 0302、0406、0407 |
 
-下一步：用户审阅并合并 `fix/phase-2`（它包含审查记录，单独合并即可），标记 TASK-0201 至 TASK-0206 完成后开始 TASK-0301。
+下一步：审查并合并 TASK-0301 后，按 TASK-0001 的分工实施 TASK-0302，接入引擎协议、集成测试与 CTest。
