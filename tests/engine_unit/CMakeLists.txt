@@ -2,6 +2,7 @@
 add_executable(inudoge_engine_tests
     test_main.cpp
     test_build_system.cpp
+    test_request.cpp
     test_db.cpp
     test_db_header.cpp
     test_sha256.cpp
