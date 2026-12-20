@@ -60,6 +60,17 @@ PathCheck migration_directory() {
     return directory("MIGRATION_DIR", "MIGRATION_ERROR");
 }
 
+std::string_view check_player_schema(db::Database& connection) {
+    const auto version = db::schema_version(connection);
+    if (version < db::EXPECTED_SCHEMA_VERSION) {
+        return "SCHEMA_OUTDATED";
+    }
+    if (version > db::EXPECTED_SCHEMA_VERSION) {
+        return "SCHEMA_TOO_NEW";
+    }
+    return {};
+}
+
 std::string_view check_player_paths() {
     const auto database = database_path();
     if (!database.error.empty()) {
@@ -71,17 +82,10 @@ std::string_view check_player_paths() {
     }
     try {
         auto connection = db::Database::open(database.path, db::OpenMode::ExistingOnly);
-        const auto version = db::schema_version(connection);
-        if (version < db::EXPECTED_SCHEMA_VERSION) {
-            return "SCHEMA_OUTDATED";
-        }
-        if (version > db::EXPECTED_SCHEMA_VERSION) {
-            return "SCHEMA_TOO_NEW";
-        }
+        return check_player_schema(connection);
     } catch (const db::DbError&) {
         return "DB_ERROR";
     }
-    return {};
 }
 
 }  // namespace inudoge::actions
