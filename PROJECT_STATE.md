@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段四已开始。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1、R8 修复已合并（#32）。TASK-0401 待审查。正式号段尚未确定。
+**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段四已开始。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1、R8 修复已合并（#32）。TASK-0401 已合并（#33），TASK-0402 和 TASK-0403 分别在独立分支待审查。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -15,7 +15,7 @@
 | 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 六项任务及审查修复（R1、R10，#14）均已合并 | 内容工具本地 68/68 通过（Windows 跳过 1 例仅限 POSIX 的用例），阶段一修复后通过 |
 | 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | TASK-0201 CMake 三目标与 doctest 骨架已合并（#15）；TASK-0202 `db.h`/`db.cpp` 连接与事务封装已合并（#16）；TASK-0204 迁移机制已合并（#17）；TASK-0205 初始结构与目标版本 1 已合并（#18） | TASK-0206 已合并（#19），阶段二审查结论为通过。WSL 构建 0 警告，CTest 1/1（43 例、747 条断言）通过。审查修复实现 D7 重建标记，修复后 43 例、797 条断言通过 |
 | 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | TASK-0301 至 TASK-0310 已合并（#21–#30） | CTest 1/1（92 例、2398 条断言），进程 38/38 通过。覆盖默认 99 抽、跨重置等待、同日并发、坏池取回及失败回滚。阶段三独立审查结论为通过，D8 方案 B 修复已合并（#32） |
-| 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | TASK-0401 `profile` 待审查，其余待开始 | `profile` 进程测试 7/7 通过，覆盖六项统计、未建档、依赖隔离与错误响应 |
+| 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | TASK-0401 `profile` 已合并，TASK-0402 在独立分支待审查，TASK-0403 `health` 底层检查待审查 | `profile` 进程测试 7/7 通过，`health` 新增 4 个单元用例和 6 个数据库进程用例均通过，八项编排待 0404 |
 | 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | 尚未开始 | 尚未开始 |
 | 六 · [生产部署（Production Deployment）](<docs/inudoge — 核心设计、日志与部署.md#core-10-6>) | Pi、systemd、安装更新、完整内容发布演练、日志通知、备份、恢复与回滚 | 尚未开始 | 尚未开始 |
 | 七 · [验收（Acceptance Tests）](<docs/inudoge — 核心设计、日志与部署.md#core-10-7>) | 按 C§9.1–9.6 逐项核验稳定版 | 尚未开始 | 尚未开始 |
@@ -53,9 +53,9 @@
 | [TASK-0308](tasks/TASK-0308.md) | 抽卡资格与当日结果取回 | 待审查 | TASK-0302、TASK-0303、TASK-0304、TASK-0306、TASK-0307 | [#28](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/28)（已合并，待用户标记） |
 | [TASK-0309](tasks/TASK-0309.md) | 新抽卡完整流程 `draw` | 待审查 | TASK-0305、TASK-0306、TASK-0308 | [#29](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/29)（已合并，待用户标记） |
 | [TASK-0310](tasks/TASK-0310.md) | 抽卡集成测试（Integration Tests） | 待审查 | TASK-0309 | [#30](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/30)（已合并，待用户标记） |
-| [TASK-0401](tasks/TASK-0401.md) | 个人资料 `profile` | 待审查 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | [比较分支](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0401-profile?expand=1)（无 `gh`） |
-| TASK-0402 | 背包查询 `inventory` | 待开始 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | — |
-| TASK-0403 | `health` 底层检查项 | 待开始 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | — |
+| [TASK-0401](tasks/TASK-0401.md) | 个人资料 `profile` | 待审查 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | [#33](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/33)（已合并，待用户标记） |
+| TASK-0402 | 背包查询 `inventory` | 待审查 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | [比较分支](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0402-inventory?expand=1)（独立分支） |
+| [TASK-0403](tasks/TASK-0403.md) | `health` 底层检查项 | 待审查 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | [比较分支](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0403-health-checks?expand=1)（无 `gh`） |
 | TASK-0404 | `health` 编排与完整验证 | 待开始 | TASK-0403 | — |
 | TASK-0406 | `migrate` 操作接入与迁移验证 | 待开始 | TASK-0401、TASK-0402、TASK-0404 | — |
 | TASK-0407 | 五操作协议与依赖矩阵（Dependency Matrix）综合验证 | 待开始 | TASK-0310、TASK-0401、TASK-0402、TASK-0404、TASK-0406 | — |
@@ -120,7 +120,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
 3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二审查结论为通过，修复已合并（#20），完成标记由用户处理。D5 在首次正式内容准备前确认。
 
-**最近交接（2026-12-20 · TASK-0401）**　阶段三修复已合并（#32）。基于 `main` 的 `4d3782f`，在 `task/TASK-0401-profile` 实现 `engine/src/actions/profile.cpp` 的六项统计，未建档不写入，UR 按历史卡号去重。新增 `test_profile.py`，测试辅助入口支持以临时迁移验证过新库。WSL Release 零警告，专项首次因找不到临时构建产物报错，同一会话重建后 7/7 通过。最终 `python3 tests/run_all.py` 退出码 0，CTest 92 例、2398 条断言，进程 45/45，工具及入口 77/77。GCC 严格警告和 Python 缩进、编译检查通过。无独立 lint 目标，未运行 Pi 演练。详见 [TASK-0401](tasks/TASK-0401.md)。
+**最近交接（2026-12-20 · TASK-0403）**　从 `main` 的 `1b6d54d`（#33）建立 `task/TASK-0403-health-checks`，不含并行的 TASK-0402。`engine/src/actions/health.cpp` 和 `health_checks.h` 补齐全系列元数据与图片检查、背包及历史卡号并集解析。新增 `test_health_checks.cpp` 和 `test_health_database.py`。WSL Release 零警告，`python3 tests/run_all.py` 退出码 0，CTest 从 92 例、2398 条断言增至 96 例、2461 条断言，进程从 45/45 增至 51/51，工具及入口 77/77。无独立 lint 目标，GCC 严格警告和 Python 缩进、编译检查通过。未运行 Pi 演练。`health` 内容检查尚待 TASK-0404 编排，当前保留占位错误。详见 [TASK-0403](tasks/TASK-0403.md)。
 
 **阶段二审查跟踪**
 
@@ -131,7 +131,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 | R3 | 0204 | Low | Q1 关于漏标后果的判断有误 | 已注明 |
 | R4 | 0206 | Low | 「D6」重号 | 已更名为 D7 |
 | R5 | 0201–0206 | Low | PR 字段、模板章节、0203 勾选 | 已修正 |
-| R6 | 0202 | Low | 缺 NOTADB 与 `commit` 失败分支的用例 | 未处理，留待 0403/0404 |
+| R6 | 0202 | Low | 缺 NOTADB 与 `commit` 失败分支的用例 | 0403 已覆盖非 SQLite 文件与不可读版本，`health` 不提交事务，`commit` 失败分支仍未补测 |
 | R7 | 0204 | Low | 迁移目录缺失时留下版本 0 的空库 | 未处理，0406 先校验路径 |
 | R8 | 0206 | Low | 尚未进行进程级验证 | 0302 覆盖协议、路径和缺库，正式迁移与综合验证留给 0406、0407 |
 
@@ -148,4 +148,4 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 | R7 | 0301–0310 | Low | 任务表头 PR 字段仍为比较链接 | 看板已改为 #30，任务表头待修 |
 | R8 | 0306 | Low | 使用已弃用的 `std::wstring_convert` | 已修复，改为严格 UTF-8 解码（`fix/phase-3`） |
 
-下一步审查 TASK-0401，合并及完成标记由用户处理。TASK-0402 背包查询的前置任务均已合并。
+下一步审查 TASK-0403，合并后可推进 TASK-0404 的八项编排和完整进程验证。TASK-0402 在独立分支待审查。合并及完成标记由用户处理。
