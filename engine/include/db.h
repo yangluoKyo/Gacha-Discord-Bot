@@ -45,6 +45,11 @@ inline constexpr std::int64_t EXPECTED_SCHEMA_VERSION = 1;
 
 class Database;
 
+// Whether a migration script may drop tables (S§4.4). Only migrations carrying
+// the S§4.2 rebuild marker run with Allow; any other script is refused at the
+// first DROP TABLE so cascading foreign keys cannot silently empty child tables.
+enum class DropTables { Refuse, Allow };
+
 // A single prepared statement. Must not outlive the Database that prepared it.
 class Statement {
 public:
@@ -100,9 +105,10 @@ public:
     void exec(std::string_view sql);
     // Executes a migration file's SQL (S§4.4 step 3) inside a transaction the caller
     // already opened. Transaction control statements (BEGIN, COMMIT, END, ROLLBACK)
-    // are refused by an authorizer so the file cannot end that transaction; NUL
-    // bytes are refused because SQLite would silently stop reading at them.
-    void exec_script(std::string_view sql);
+    // are refused by an authorizer so the file cannot end that transaction, and so
+    // is DROP TABLE unless drop_tables is Allow; NUL bytes are refused because
+    // SQLite would silently stop reading at them.
+    void exec_script(std::string_view sql, DropTables drop_tables);
     // Prepares exactly one statement; trailing SQL is rejected.
     Statement prepare(std::string_view sql);
 

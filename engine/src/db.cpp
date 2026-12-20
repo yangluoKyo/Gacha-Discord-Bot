@@ -213,18 +213,25 @@ void Database::exec(std::string_view sql) {
 
 namespace {
 
-int deny_transaction_control(void*, int action, const char*, const char*, const char*,
-                             const char*) {
-    return action == SQLITE_TRANSACTION ? SQLITE_DENY : SQLITE_OK;
+int authorize_script(void* drop_tables, int action, const char*, const char*, const char*,
+                     const char*) {
+    if (action == SQLITE_TRANSACTION) {
+        return SQLITE_DENY;
+    }
+    if ((action == SQLITE_DROP_TABLE || action == SQLITE_DROP_TEMP_TABLE) &&
+        *static_cast<const DropTables*>(drop_tables) != DropTables::Allow) {
+        return SQLITE_DENY;  // S§4.4: only marked rebuild migrations may drop tables.
+    }
+    return SQLITE_OK;
 }
 
 }  // namespace
 
-void Database::exec_script(std::string_view sql) {
+void Database::exec_script(std::string_view sql, DropTables drop_tables) {
     if (sql.find('\0') != std::string_view::npos) {
         throw DbError(SQLITE_MISUSE, "exec_script: SQL contains a NUL byte");
     }
-    sqlite3_set_authorizer(db_, deny_transaction_control, nullptr);
+    sqlite3_set_authorizer(db_, authorize_script, &drop_tables);
     try {
         exec(sql);
     } catch (...) {

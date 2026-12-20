@@ -52,12 +52,16 @@ struct Result {
 struct Options {
     // UTC event timestamp such as 2026-08-16T02:15:31Z for applied_at (S§6.3).
     std::function<std::string()> applied_at = nullptr;
-    // Whether a migration rebuilds tables and therefore runs with foreign keys
-    // switched off outside its transaction (S§4.4 steps 1, 4 and 7). The
-    // originals do not yet say how a file is marked as a rebuild, so the default
-    // treats no file as one; see TASK-0204 "待确认问题".
-    std::function<bool(const MigrationFile&, std::string_view sql)> rebuilds_tables = nullptr;
 };
+
+// S§4.2: the exact first line of a migration that rebuilds or drops tables.
+inline constexpr std::string_view kRebuildMarker = "-- inudoge:rebuild-tables";
+
+// True only when the bytes up to the first LF (or the whole file without one)
+// equal kRebuildMarker. Such a migration runs with foreign keys switched off
+// outside its transaction and may drop tables (S§4.4 steps 1, 4 and 7); any
+// other migration that drops a table fails with MIGRATION_ERROR.
+bool is_rebuild_migration(std::string_view sql);
 
 // Current UTC time in the S§6.3 timestamp format.
 std::string utc_now();
