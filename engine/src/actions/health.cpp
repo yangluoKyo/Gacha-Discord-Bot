@@ -1,10 +1,29 @@
 #include "actions.h"
 #include "db.h"
 #include "errors.h"
+#include "health_checks.h"
 #include "paths.h"
 #include "pool.h"
 
 namespace inudoge::actions {
+
+CardRepository load_health_cards(const std::filesystem::path& data_dir) {
+    auto cards = load_cards(data_dir);
+    check_images(cards);
+    return cards;
+}
+
+void check_card_refs(db::Database& connection, const CardRepository& cards) {
+    // S§2.4: one snapshot for all players, including history-only references.
+    auto refs = connection.prepare(R"(
+        SELECT card_id FROM inventory
+        UNION
+        SELECT card_id FROM draw_history
+    )");
+    while (refs.step()) {
+        resolve_card(cards, refs.column_text(0));
+    }
+}
 
 nlohmann::json health(const Command&) {
     // Path failures belong to individual checks. Keep independent checks running.
@@ -48,7 +67,7 @@ nlohmann::json health(const Command&) {
         } catch (const SettingsError&) {
             checks["settings"] = "CONFIG_ERROR";
         }
-        // TASK-0403/0404 will connect the content checks. Never report false success.
+        // TASK-0404 wires the checks and their dependencies. Never report false success.
         checks["pool"] = "INTERNAL_ERROR";
         checks["cards"] = "INTERNAL_ERROR";
     }
