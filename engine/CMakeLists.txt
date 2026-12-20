@@ -23,6 +23,8 @@ add_library(inudoge_core STATIC
     src/actions/migrate.cpp
     src/game_time.cpp
     src/pool.cpp
+    src/probability.cpp
+    src/rng.cpp
     src/db.cpp
     src/sha256.cpp
     src/migration.cpp
