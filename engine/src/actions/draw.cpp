@@ -9,6 +9,10 @@
 
 #include <array>
 
+#ifdef INUDOGE_DRAW_TEST
+#include "draw_fixture.h"
+#endif
+
 namespace inudoge::actions {
 namespace {
 
@@ -88,7 +92,11 @@ nlohmann::json draw(const Command& command) {
             return failure(error);
         }
         const auto& user_id = command.fields.at("user_id").get_ref<const std::string&>();
+#ifdef INUDOGE_DRAW_TEST
+        return draw_for_player(connection, data.path, user_id, fixture::now, fixture::ticket);
+#else
         return draw_for_player(connection, data.path, user_id, std::chrono::system_clock::now);
+#endif
     } catch (const SettingsError&) {
         return failure("CONFIG_ERROR");
     } catch (const ContentError& error) {

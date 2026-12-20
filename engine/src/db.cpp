@@ -9,6 +9,10 @@
 #include <limits>
 #include <utility>
 
+#ifdef INUDOGE_DRAW_TEST
+#include "draw_fixture.h"
+#endif
+
 namespace inudoge::db {
 
 namespace {
@@ -181,6 +185,11 @@ Database Database::open(const std::filesystem::path& path, OpenMode mode) {
         }
     }
 
+#ifdef INUDOGE_DRAW_TEST
+    if (std::filesystem::exists("observe-lock")) {
+        sqlite3_busy_handler(handle, fixture::on_busy, nullptr);
+    }
+#endif
     return db;
 }
 

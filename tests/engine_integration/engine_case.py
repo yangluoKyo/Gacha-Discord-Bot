@@ -48,10 +48,10 @@ class EngineCase(unittest.TestCase):
             )
             self.assertTrue(self.db.is_file())
 
-    def invoke(self, payload, *, paths=None, stdout=subprocess.PIPE):
+    def invoke(self, payload, *, paths=None, stdout=subprocess.PIPE, executable=ENGINE):
         raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         return subprocess.run(
-            [ENGINE], cwd=self.root, env=self.paths if paths is None else paths,
+            [executable], cwd=self.root, env=self.paths if paths is None else paths,
             input=raw, stdout=stdout, stderr=subprocess.PIPE, timeout=15,
         )
 

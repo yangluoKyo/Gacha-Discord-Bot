@@ -67,9 +67,15 @@ enable_testing()
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../tests/engine_unit
                  ${CMAKE_CURRENT_BINARY_DIR}/engine_unit)
 
-# Temporary fixture preparation until the migrate action is connected (TASK-0406).
-option(INUDOGE_TEST_HELPER "Build the internal integration test database helper" OFF)
+option(INUDOGE_TEST_HELPER "Build integration test helpers" OFF)
 if(INUDOGE_TEST_HELPER)
+    # Temporary fixture preparation until the migrate action is connected (TASK-0406).
     add_executable(prepare_test_db ../tests/engine_integration/prepare_test_db.cpp)
     target_link_libraries(prepare_test_db PRIVATE inudoge_core)
+
+    # E§8.4: only this executable gets the injectable build of draw and db.
+    add_executable(draw_test_engine src/main.cpp src/actions/draw.cpp src/db.cpp)
+    target_compile_definitions(draw_test_engine PRIVATE INUDOGE_DRAW_TEST)
+    target_include_directories(draw_test_engine PRIVATE ../tests/engine_integration)
+    target_link_libraries(draw_test_engine PRIVATE inudoge_core)
 endif()
