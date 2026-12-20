@@ -1,5 +1,6 @@
 """Check the real runner against small suites without running it recursively."""
 
+import os
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,12 @@ import unittest
 from pathlib import Path
 
 _RUNNER = Path(__file__).resolve().parents[1] / "run_all.py"
+_PROJECT = """\
+cmake_minimum_required(VERSION 3.16)
+project(runner_probe NONE)
+enable_testing()
+add_test(NAME unit_probe COMMAND "${CMAKE_COMMAND}" -E true)
+"""
 _PROBE = """\
 import unittest
 
@@ -23,6 +30,15 @@ class RunnerTest(unittest.TestCase):
         self.repo = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.tests = self.repo / "tests"
         (self.tests / "tools").mkdir(parents=True)
+        (self.tests / "engine_integration").mkdir()
+        self.integration = self.tests / "engine_integration" / "test_integration.py"
+        self.integration.write_text(
+            _PROBE.format(success=True).replace("local_probe", "integration_probe"),
+            encoding="utf-8",
+        )
+        (self.repo / "engine").mkdir()
+        self.project = self.repo / "engine" / "CMakeLists.txt"
+        self.project.write_text(_PROJECT, encoding="utf-8")
         self.runner = shutil.copy(_RUNNER, self.tests)
 
     def run_suite(self, success=True):
@@ -30,10 +46,11 @@ class RunnerTest(unittest.TestCase):
         probe.write_text(_PROBE.format(success=success), encoding="utf-8")
         return self.run_runner()
 
-    def run_runner(self):
+    def run_runner(self, env=None):
         return subprocess.run(
             [sys.executable, "-B", self.runner],
             cwd=self.repo,
+            env=env,
             capture_output=True,
             text=True,
             timeout=15,
@@ -43,7 +60,47 @@ class RunnerTest(unittest.TestCase):
     def test_default_runner(self):
         result = self.run_suite()
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unit_probe", result.stdout)
+        self.assertIn("test_integration_probe", result.stderr)
         self.assertIn("test_local_probe", result.stderr)
+
+    def test_missing_cmake(self):
+        result = self.run_runner(env={**os.environ, "PATH": str(self.repo)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cmake", result.stderr)
+
+    def test_build_failure(self):
+        self.project.write_text(
+            _PROJECT + 'add_custom_target(broken ALL COMMAND "${CMAKE_COMMAND}" -E false)\n',
+            encoding="utf-8",
+        )
+        result = self.run_runner()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--build", result.stderr)
+
+    def test_unit_failure(self):
+        self.project.write_text(_PROJECT.replace("-E true", "-E false"), encoding="utf-8")
+        result = self.run_suite()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unit_probe", result.stdout)
+
+    def test_no_unit_tests(self):
+        self.project.write_text(_PROJECT.split("add_test")[0], encoding="utf-8")
+        result = self.run_suite()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No tests were found", result.stderr)
+
+    def test_integration_failure(self):
+        self.integration.write_text(_PROBE.format(success=False), encoding="utf-8")
+        result = self.run_suite()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAILED", result.stderr)
+
+    def test_empty_integration_suite(self):
+        self.integration.unlink()
+        result = self.run_suite()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No engine integration tests discovered", result.stderr)
 
     def test_excludes_deployment(self):
         # Only a synthetic sentinel exists in this temporary repository.
