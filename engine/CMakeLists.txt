@@ -15,6 +15,12 @@ add_library(inudoge_core STATIC
     src/parser.cpp
     src/normalize.cpp
     src/validator.cpp
+    src/actions/paths.cpp
+    src/actions/draw.cpp
+    src/actions/profile.cpp
+    src/actions/inventory.cpp
+    src/actions/health.cpp
+    src/actions/migrate.cpp
     src/game_time.cpp
     src/pool.cpp
     src/db.cpp
@@ -45,3 +51,10 @@ endif()
 enable_testing()
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../tests/engine_unit
                  ${CMAKE_CURRENT_BINARY_DIR}/engine_unit)
+
+# Temporary fixture preparation until the migrate action is connected (TASK-0406).
+option(INUDOGE_TEST_HELPER "Build the internal integration test database helper" OFF)
+if(INUDOGE_TEST_HELPER)
+    add_executable(prepare_test_db ../tests/engine_integration/prepare_test_db.cpp)
+    target_link_libraries(prepare_test_db PRIVATE inudoge_core)
+endif()
