@@ -1,20 +1,37 @@
 #include "actions.h"
+#include "db.h"
 #include "errors.h"
+#include "migration.h"
 #include "paths.h"
-
-#include <stdexcept>
 
 namespace inudoge::actions {
 
 nlohmann::json migrate(const Command&) {
-    if (const auto database = database_path(); !database.error.empty()) {
+    const auto database = database_path();
+    if (!database.error.empty()) {
         return failure(database.error);
     }
-    if (const auto directory = migration_directory(); !directory.error.empty()) {
+    const auto directory = migration_directory();
+    if (!directory.error.empty()) {
         return failure(directory.error);
     }
-    // No database creation before the formal migration action is connected.
-    throw std::logic_error("migrate pending TASK-0406");
+
+    try {
+#ifdef INUDOGE_TEST_MIGRATION_TARGET
+        constexpr auto target = INUDOGE_TEST_MIGRATION_TARGET;
+#else
+        constexpr auto target = db::EXPECTED_SCHEMA_VERSION;
+#endif
+        const auto result = migration::run(database.path, directory.path, target);
+        return {{"ok", true}, {"schema_version", result.schema_version},
+                {"applied_count", result.applied_count}};
+    } catch (const migration::MigrationError& error) {
+        return failure(error.kind() == migration::MigrationError::Kind::SchemaTooNew
+                           ? "SCHEMA_TOO_NEW"
+                           : "MIGRATION_ERROR");
+    } catch (const db::DbError&) {
+        return failure("DB_ERROR");
+    }
 }
 
 }  // namespace inudoge::actions

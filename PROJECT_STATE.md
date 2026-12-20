@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段四已开始。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1、R8 修复已合并（#32）。TASK-0401 已合并（#33），TASK-0402 已合并（#34），TASK-0403 已合并（#35），TASK-0404 待审查。正式号段尚未确定。
+**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段四已开始。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1、R8 修复已合并（#32）。TASK-0401 已合并（#33），TASK-0402 已合并（#34），TASK-0403 已合并（#35），TASK-0404 已合并（#36），TASK-0406 待审查。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -15,7 +15,7 @@
 | 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 六项任务及审查修复（R1、R10，#14）均已合并 | 内容工具本地 68/68 通过（Windows 跳过 1 例仅限 POSIX 的用例），阶段一修复后通过 |
 | 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | TASK-0201 CMake 三目标与 doctest 骨架已合并（#15）；TASK-0202 `db.h`/`db.cpp` 连接与事务封装已合并（#16）；TASK-0204 迁移机制已合并（#17）；TASK-0205 初始结构与目标版本 1 已合并（#18） | TASK-0206 已合并（#19），阶段二审查结论为通过。WSL 构建 0 警告，CTest 1/1（43 例、747 条断言）通过。审查修复实现 D7 重建标记，修复后 43 例、797 条断言通过 |
 | 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | TASK-0301 至 TASK-0310 已合并（#21–#30） | CTest 1/1（92 例、2398 条断言），进程 38/38 通过。覆盖默认 99 抽、跨重置等待、同日并发、坏池取回及失败回滚。阶段三独立审查结论为通过，D8 方案 B 修复已合并（#32） |
-| 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | TASK-0401 `profile` 已合并（#33），TASK-0402 `inventory` 已合并（#34），TASK-0403 `health` 底层检查已合并（#35），TASK-0404 八项编排待审查，其余待开始 | `profile` 进程测试 7/7 通过，覆盖六项统计、未建档、依赖隔离与错误响应；背包进程测试 10/10 通过，覆盖完整收藏、筛选、排序、分页、空结果与依赖隔离；`health` 底层 4 个单元用例、6 个数据库进程用例及 10 个编排进程用例通过，覆盖首错、跳过、独立项继续及暂存内容恢复 |
+| 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | TASK-0401 `profile` 已合并（#33），TASK-0402 `inventory` 已合并（#34），TASK-0403 `health` 底层检查已合并（#35），TASK-0404 八项编排已合并（#36），TASK-0406 `migrate` 待审查，TASK-0407 待开始 | `profile` 进程测试 7/7 通过，覆盖六项统计、未建档、依赖隔离与错误响应；背包进程测试 10/10 通过，覆盖完整收藏、筛选、排序、分页、空结果与依赖隔离；`health` 底层 4 个单元用例、6 个数据库进程用例及 10 个编排进程用例通过，覆盖首错、跳过、独立项继续及暂存内容恢复。迁移专项 9/9 通过，覆盖建库、升级、校验、重建与部分提交 |
 | 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | 尚未开始 | 尚未开始 |
 | 六 · [生产部署（Production Deployment）](<docs/inudoge — 核心设计、日志与部署.md#core-10-6>) | Pi、systemd、安装更新、完整内容发布演练、日志通知、备份、恢复与回滚 | 尚未开始 | 尚未开始 |
 | 七 · [验收（Acceptance Tests）](<docs/inudoge — 核心设计、日志与部署.md#core-10-7>) | 按 C§9.1–9.6 逐项核验稳定版 | 尚未开始 | 尚未开始 |
@@ -56,8 +56,8 @@
 | [TASK-0401](tasks/TASK-0401.md) | 个人资料 `profile` | 待审查 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | [#33](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/33)（已合并，待用户标记） |
 | [TASK-0402](tasks/TASK-0402.md) | 背包查询 `inventory` | 待审查 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | [#34](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/34)（已合并，待用户标记） |
 | [TASK-0403](tasks/TASK-0403.md) | `health` 底层检查项 | 待审查 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | [#35](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/35)（已合并，待用户标记） |
-| [TASK-0404](tasks/TASK-0404.md) | `health` 编排与完整验证 | 待审查 | TASK-0403 | [比较分支](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0404-health?expand=1)（无 `gh`） |
-| TASK-0406 | `migrate` 操作接入与迁移验证 | 待开始 | TASK-0401、TASK-0402、TASK-0404 | — |
+| [TASK-0404](tasks/TASK-0404.md) | `health` 编排与完整验证 | 待审查 | TASK-0403 | [#36](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/36)（已合并，待用户标记） |
+| [TASK-0406](tasks/TASK-0406.md) | `migrate` 操作接入与迁移验证 | 待审查 | TASK-0401、TASK-0402、TASK-0404 | [比较分支](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0406-migrate?expand=1)（无 `gh`） |
 | TASK-0407 | 五操作协议与依赖矩阵（Dependency Matrix）综合验证 | 待开始 | TASK-0310、TASK-0401、TASK-0402、TASK-0404、TASK-0406 | — |
 | TASK-0501 | 机器人（Bot）基础、环境与权限 | 待开始 | TASK-0407 | — |
 | TASK-0502 | 响应协议（Response Protocol）、错误映射（Error Mapping）与日志（Logging） | 待开始 | TASK-0501 | — |
@@ -120,7 +120,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
 3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二审查结论为通过，修复已合并（#20），完成标记由用户处理。D5 在首次正式内容准备前确认。
 
-**最近交接（2026-12-20 · TASK-0404）**　从 `main` 的 `89e661d`（#35）建立 `task/TASK-0404-health`。`engine/src/actions/health.cpp` 接入八项检查，`test_health.py` 验证完整响应、各项依赖、引用缺失和同库切换内容副本。WSL Release 零警告，`python3 tests/run_all.py` 基线与最终均退出 0，CTest 1/1（96 例、2461 条断言），引擎进程从 61/61 增至 71/71，工具及入口 77/77。首次专项因跨会话找不到临时程序报错，同一会话重建后 10/10 通过。GCC 严格警告和 Python 缩进、编译检查通过。未运行 Pi 演练，无新增待决项。无 `gh`，见 [TASK-0404](tasks/TASK-0404.md) 比较链接。
+**最近交接（2026-12-20 · TASK-0406）**　从 `main` 的 `09fa772`（#36）建立 `task/TASK-0406-migrate`。`actions/migrate.cpp` 接入正式迁移，进程测试改用正式请求建库。编译目标仍为 1，只有测试构建的迁移入口使用目标 3 验证多版本升级。WSL 下 `python3 tests/run_all.py` 基线与最终均退出 0，CTest 1/1（96 例、2461 条断言），引擎进程从 71/71 增至 80/80，工具及入口 77/77。默认 Release 专项 3/3、严格警告构建、Python 缩进与编译检查通过。未运行 Pi 演练，无新增待决项。无 `gh`，见 [TASK-0406](tasks/TASK-0406.md) 比较链接。
 
 **阶段二审查跟踪**
 
@@ -131,16 +131,16 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 | R3 | 0204 | Low | Q1 关于漏标后果的判断有误 | 已注明 |
 | R4 | 0206 | Low | 「D6」重号 | 已更名为 D7 |
 | R5 | 0201–0206 | Low | PR 字段、模板章节、0203 勾选 | 已修正 |
-| R6 | 0202 | Low | 缺 NOTADB 与 `commit` 失败分支的用例 | 0403 已覆盖非 SQLite 文件与不可读版本，`health` 不提交事务，`commit` 失败分支仍未补测 |
-| R7 | 0204 | Low | 迁移目录缺失时留下版本 0 的空库 | 未处理，0406 先校验路径 |
-| R8 | 0206 | Low | 尚未进行进程级验证 | 0302 覆盖协议、路径和缺库，正式迁移与综合验证留给 0406、0407 |
+| R6 | 0202 | Low | 缺 NOTADB 与 `commit` 失败分支的用例 | 0403 已覆盖非 SQLite 文件与不可读版本，0406 用延迟外键约束覆盖迁移提交失败与重试 |
+| R7 | 0204 | Low | 迁移目录缺失时留下版本 0 的空库 | 0406 正式入口先校验路径，`test_migration_directory_before_creation` 通过 |
+| R8 | 0206 | Low | 尚未进行进程级验证 | 0302 覆盖协议、路径和缺库，0406 已验证正式迁移，综合验证留给 0407 |
 
 **阶段三审查跟踪**
 
 | 编号 | 任务 | 级别 | 问题 | 处理结果 |
 | --- | --- | --- | --- | --- |
 | R1 | 0306 | Medium | 构建期新增 Python 3 依赖，E§2.1 未列，Unicode 版本随构建机 | D8 方案 B 已修复（`fix/phase-3`） |
-| R2 | 0302 | Low | `MIGRATION_ERROR` 固定消息只描述目录不可用 | 未处理，建议 0406 改为中性文案 |
+| R2 | 0302 | Low | `MIGRATION_ERROR` 固定消息只描述目录不可用 | 0406 已改为涵盖迁移校验与执行失败的文案 |
 | R3 | 0307 | Low | `db.cpp` 依赖卡片与概率模块并计算下一连续次数 | 建议，未处理 |
 | R4 | 0302、0306、0308 | Low | `content.h`、`paths.*`、`draw_attempt.h`、`name_table.inc` 不在 E§5.1 目录表（生成脚本已移至 `tools/`） | 建议下次修订 E§5.1 时补列 |
 | R5 | 0310 | Low | `draw_test_engine` 重编译并链接同名目标，正式引擎无替身仅手动核对 | 建议改用独立测试库并自动断言 |
@@ -148,4 +148,4 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 | R7 | 0301–0310 | Low | 任务表头 PR 字段仍为比较链接 | 看板已改为 #30，任务表头待修 |
 | R8 | 0306 | Low | 使用已弃用的 `std::wstring_convert` | 已修复，改为严格 UTF-8 解码（`fix/phase-3`） |
 
-下一步审查 TASK-0404。TASK-0401 至 TASK-0403（#33–#35）已合并，TASK-0404 合并后可推进 TASK-0406 的 `migrate` 操作接入与迁移验证。合并及完成标记由用户处理。
+下一步审查 TASK-0406，合并后可推进 TASK-0407 的五操作协议与依赖矩阵综合验证。合并及完成标记由用户处理。

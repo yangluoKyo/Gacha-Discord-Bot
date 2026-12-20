@@ -2,11 +2,10 @@
 
 import os
 import sqlite3
-import subprocess
 import unittest
 from contextlib import closing
 
-from engine_case import EngineCase, PREPARE, request
+from engine_case import EngineCase, request
 
 
 class HealthDatabaseTest(EngineCase):
@@ -59,9 +58,8 @@ class HealthDatabaseTest(EngineCase):
         self.assertEqual(broken.read_bytes(), b"not a SQLite database")
 
     def test_ac2_target_is_compiled_not_highest_filename(self):
-        (self.sql / "002_future.sql").write_bytes(b"CREATE TABLE future(id INTEGER);\n")
+        (self.sql / "004_future.sql").write_bytes(b"CREATE TABLE future(id INTEGER);\n")
         (self.data / "config/settings.json").unlink()
         self.check_database("CONFIG_ERROR", "ok", "ok", 1)
-        subprocess.run([PREPARE, "--next-version"], cwd=self.root, env=self.paths,
-                       check=True, timeout=15)
-        self.check_database("SCHEMA_TOO_NEW", "ok", "SCHEMA_TOO_NEW", 2)
+        self.upgrade_to_v3()
+        self.check_database("SCHEMA_TOO_NEW", "ok", "SCHEMA_TOO_NEW", 3)
