@@ -1,5 +1,7 @@
 #pragma once
 
+#include "db.h"
+
 #include <filesystem>
 #include <string_view>
 
@@ -13,6 +15,7 @@ struct PathCheck {
 PathCheck database_path();
 PathCheck data_directory();
 PathCheck migration_directory();
+std::string_view check_player_schema(db::Database& connection);
 std::string_view check_player_paths();
 
 }  // namespace inudoge::actions

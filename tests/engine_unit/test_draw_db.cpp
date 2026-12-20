@@ -4,6 +4,7 @@
 #include "game_time.h"
 #include "migration.h"
 #include "probability.h"
+#include "../../engine/src/actions/draw_attempt.h"
 
 #include <doctest/doctest.h>
 
@@ -254,6 +255,81 @@ TEST_CASE("0307 AC5: daily unique index rolls back the second card and player up
     CHECK(row.column_int64(1) == 1);
     CHECK(row.column_text(2) == first.event_at);
     CHECK(row.column_text(3) == rare.id);
+}
+
+TEST_CASE("0308 AC2: lock before the single clock read and provisional player creation") {
+    using namespace std::chrono;
+    TempDatabase temp;
+    auto db = temp.migrate();
+    auto peer = Database::open(temp.file, OpenMode::ExistingOnly);
+    peer.exec("PRAGMA busy_timeout = 0");
+    int reads = 0;
+    {
+        actions::DrawAttempt attempt(db, player, 9, [&] {
+            ++reads;
+            CHECK(db.in_transaction());
+            CHECK_THROWS_AS(peer.probe_writable(), DbError);
+            CHECK(scalar(db, "SELECT count(*) FROM users") == 0);
+            return sys_days{2026y/August/16} + 9h;
+        });
+        CHECK(reads == 1);
+        CHECK(attempt.transaction.active());
+        CHECK_FALSE(attempt.today_id.has_value());
+        CHECK_FALSE(attempt.player.last_draw_day.has_value());
+        CHECK(attempt.time.draw_day == second.draw_day);
+        auto row = db.prepare("SELECT created_at, updated_at FROM users");
+        REQUIRE(row.step());
+        CHECK(row.column_text(0) == second.event_at);
+        CHECK(row.column_text(1) == second.event_at);
+        CHECK(scalar(peer, "SELECT count(*) FROM users") == 0);
+    }
+    CHECK_FALSE(db.in_transaction());
+    CHECK(scalar(db, "SELECT count(*) FROM users") == 0);
+}
+
+TEST_CASE("0308 AC2 AC3: release the lock for today's result, keep it at the next reset") {
+    using namespace std::chrono;
+    TempDatabase temp;
+    auto db = temp.migrate();
+    save(db, player, first, rare);
+    save(db, other, second, rare);
+    save(db, player, second, ultra);
+    const auto changes = scalar(db, "SELECT total_changes()");
+    for (int hour : {9, 23}) {
+        const auto reset = sys_days{2026y/August/17} + hours{hour};
+        int reads = 0;
+        actions::DrawAttempt repeat(db, player, hour, [&] {
+            return reset - 1s + seconds{reads++};
+        });
+        CHECK(reads == 1);
+        CHECK(repeat.today_id == ultra.id);
+        CHECK(repeat.time.draw_day == second.draw_day);
+        CHECK(repeat.time.next_draw_at == (hour == 9 ? third.event_at : "2026-08-17T23:00:00Z"));
+        CHECK_FALSE(repeat.transaction.active());
+        CHECK_FALSE(db.in_transaction());
+        CHECK(scalar(db, "SELECT total_changes()") == changes);
+
+        actions::DrawAttempt eligible(db, player, hour, [reset] { return reset; });
+        CHECK_FALSE(eligible.today_id.has_value());
+        CHECK(eligible.transaction.active());
+        CHECK(eligible.time.draw_day == third.draw_day);
+        CHECK(eligible.player.last_draw_day == second.draw_day);
+        CHECK(eligible.player.total_draws == 2);
+    }
+}
+
+TEST_CASE("0308 AC5: missing history releases the transaction without drawing again") {
+    TempDatabase temp;
+    auto db = temp.migrate();
+    save(db, player, second, ultra);
+    db.exec("DELETE FROM draw_history");
+    const auto changes = scalar(db, "SELECT total_changes()");
+    CHECK_THROWS_AS(actions::DrawAttempt(db, player, 9, [] {
+        using namespace std::chrono;
+        return sys_days{2026y/August/16} + 9h;
+    }), DbError);
+    CHECK_FALSE(db.in_transaction());
+    CHECK(scalar(db, "SELECT total_changes()") == changes);
 }
 
 }  // namespace
