@@ -1,8 +1,12 @@
 #include "db.h"
+#include "card_repository.h"
+#include "game_time.h"
+#include "probability.h"
 
 #include <sqlite3.h>
 
 #include <cctype>
+#include <limits>
 #include <utility>
 
 namespace inudoge::db {
@@ -345,6 +349,117 @@ void WriteTransaction::rollback() {
     if (db_.in_transaction()) {
         db_.exec("ROLLBACK;");
     }
+}
+
+// ---- draw -------------------------------------------------------------------
+
+namespace {
+
+void require_draw_transaction(Database& db) {
+    if (!db.in_transaction()) {
+        throw DbError(SQLITE_MISUSE, "draw requires a write transaction");
+    }
+}
+
+// Check the immediately preceding single-row write, including RAISE(IGNORE).
+bool changed_one(Database& db) {
+    auto changes = db.prepare("SELECT changes()");
+    return changes.step() && changes.column_int64(0) == 1;
+}
+
+bool collect_card(Database& db, std::string_view user_id, std::string_view card_id,
+                  std::string_view drawn_at) {
+    db.prepare("INSERT OR IGNORE INTO inventory (user_id, card_id, first_obtained_at) "
+               "VALUES (?1, ?2, ?3)")
+        .bind(1, user_id).bind(2, card_id).bind(3, drawn_at).run();
+    if (changed_one(db)) {
+        return true;
+    }
+    auto owned = db.prepare("SELECT 1 FROM inventory WHERE user_id = ?1 AND card_id = ?2");
+    owned.bind(1, user_id).bind(2, card_id);
+    if (!owned.step()) {
+        throw DbError(SQLITE_CONSTRAINT, "inventory insert ignored without an existing card");
+    }
+    return false;
+}
+
+std::string_view rarity_name(Rarity rarity) {
+    switch (rarity) {
+        case Rarity::N: return "N";
+        case Rarity::R: return "R";
+        case Rarity::SR: return "SR";
+        case Rarity::SSR: return "SSR";
+        case Rarity::UR: return "UR";
+    }
+    throw DbError(SQLITE_MISMATCH, "unknown draw rarity");
+}
+
+}  // namespace
+
+DrawPlayer load_draw_player(Database& db, std::string_view user_id, const GameTime& time) {
+    require_draw_transaction(db);
+    auto query = db.prepare("SELECT total_draws, non_ur_streak, last_draw_day "
+                            "FROM users WHERE user_id = ?1");
+    query.bind(1, user_id);
+    if (query.step()) {
+        DrawPlayer player{std::string(user_id), query.column_int64(0), query.column_int64(1),
+                          std::nullopt};
+        if (!query.column_is_null(2)) {
+            player.last_draw_day = query.column_text(2);
+        }
+        return player;
+    }
+
+    db.prepare("INSERT INTO users (user_id, created_at, updated_at) VALUES (?1, ?2, ?2)")
+        .bind(1, user_id).bind(2, time.event_at).run();
+    if (!changed_one(db)) {
+        throw DbError(SQLITE_CONSTRAINT, "draw player not created");
+    }
+    return {std::string(user_id), 0, 0, std::nullopt};
+}
+
+std::string daily_card_id(Database& db, std::string_view user_id, std::string_view draw_day) {
+    require_draw_transaction(db);
+    auto query = db.prepare("SELECT card_id FROM draw_history WHERE user_id = ?1 AND draw_day = ?2");
+    query.bind(1, user_id).bind(2, draw_day);
+    if (!query.step()) {
+        throw DbError(SQLITE_ERROR, "missing daily draw history");
+    }
+    return query.column_text(0);
+}
+
+DrawUpdate record_draw(Database& db, const DrawPlayer& before, const GameTime& time,
+                       const Card& card, int ur_rate_bp) {
+    require_draw_transaction(db);
+    if (ur_rate_bp < 0 || ur_rate_bp > 10000) {
+        throw DbError(SQLITE_RANGE, "draw UR rate outside 0..10000 bp");
+    }
+    const auto streak = next_streak(static_cast<std::uint64_t>(before.non_ur_streak), card.rarity);
+    if (before.total_draws == std::numeric_limits<std::int64_t>::max() ||
+        !std::in_range<std::int64_t>(streak)) {
+        throw DbError(SQLITE_TOOBIG, "draw counter overflow");
+    }
+    const auto total = before.total_draws + 1;
+    const auto after = static_cast<std::int64_t>(streak);
+    db.prepare("UPDATE users SET total_draws = ?1, non_ur_streak = ?2, last_draw_day = ?3, "
+               "updated_at = ?4 WHERE user_id = ?5 AND total_draws = ?6 AND non_ur_streak = ?7")
+        .bind(1, total).bind(2, after).bind(3, time.draw_day).bind(4, time.event_at)
+        .bind(5, before.user_id).bind(6, before.total_draws).bind(7, before.non_ur_streak).run();
+    if (!changed_one(db)) {
+        throw DbError(SQLITE_CONSTRAINT, "draw player missing or changed");
+    }
+
+    const bool is_new = collect_card(db, before.user_id, card.id, time.event_at);
+    db.prepare("INSERT INTO draw_history (user_id, card_id, card_name, series, rarity, draw_day, "
+               "drawn_at, ur_rate_bp, non_ur_streak_before, is_new) "
+               "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")
+        .bind(1, before.user_id).bind(2, card.id).bind(3, card.name).bind(4, card.series)
+        .bind(5, rarity_name(card.rarity)).bind(6, time.draw_day).bind(7, time.event_at)
+        .bind(8, ur_rate_bp).bind(9, before.non_ur_streak).bind(10, is_new).run();
+    if (!changed_one(db)) {
+        throw DbError(SQLITE_CONSTRAINT, "draw history not recorded");
+    }
+    return {total, after, is_new};
 }
 
 // ---- schema_migrations ------------------------------------------------------
