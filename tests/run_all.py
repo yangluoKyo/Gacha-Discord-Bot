@@ -17,6 +17,15 @@ def run_suite(directory: str, label: str) -> bool:
     return unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
 
 
+def run_bot_tests() -> bool:
+    npm = "npm.cmd" if os.name == "nt" else "npm"
+    try:
+        return subprocess.run([npm, "test"], cwd=TESTS.parent / "bot").returncode == 0
+    except OSError as exc:
+        print(f"Bot test command failed: {exc}", file=sys.stderr)
+        return False
+
+
 def main() -> int:
     # Register suites explicitly. Never discover from tests/ (includes deployment).
     with tempfile.TemporaryDirectory(prefix="inudoge-build-") as build:
@@ -38,8 +47,9 @@ def main() -> int:
 
         os.environ["INUDOGE_TEST_BUILD"] = build
         integration = run_suite("engine_integration", "engine integration")
+        bot = run_bot_tests()
         tools = run_suite("tools", "content tool")
-        return 0 if unit.returncode == 0 and integration and tools else 1
+        return 0 if unit.returncode == 0 and integration and bot and tools else 1
 
 
 if __name__ == "__main__":
