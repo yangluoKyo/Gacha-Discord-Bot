@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段三进行中。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0309 已合并（#21–#29），TASK-0310 待审查。正式号段尚未确定。
+**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段三已审查。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1 待用户决定。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 六项任务及审查修复（R1、R10，#14）均已合并 | 内容工具本地 68/68 通过（Windows 跳过 1 例仅限 POSIX 的用例），阶段一修复后通过 |
 | 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | TASK-0201 CMake 三目标与 doctest 骨架已合并（#15）；TASK-0202 `db.h`/`db.cpp` 连接与事务封装已合并（#16）；TASK-0204 迁移机制已合并（#17）；TASK-0205 初始结构与目标版本 1 已合并（#18） | TASK-0206 已合并（#19），阶段二审查结论为通过。WSL 构建 0 警告，CTest 1/1（43 例、747 条断言）通过。审查修复实现 D7 重建标记，修复后 43 例、797 条断言通过 |
-| 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | TASK-0301 至 TASK-0309 已合并（#21–#29），TASK-0310 抽卡集成测试待审查 | CTest 1/1（92 例、2398 条断言），进程 38/38 通过。覆盖默认 99 抽、跨重置等待、同日并发、坏池取回及失败回滚 |
+| 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | TASK-0301 至 TASK-0310 已合并（#21–#30） | CTest 1/1（92 例、2398 条断言），进程 38/38 通过。覆盖默认 99 抽、跨重置等待、同日并发、坏池取回及失败回滚。阶段三独立审查结论为通过（R1 Medium 待决定） |
 | 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | 尚未开始 | 尚未开始 |
 | 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | 尚未开始 | 尚未开始 |
 | 六 · [生产部署（Production Deployment）](<docs/inudoge — 核心设计、日志与部署.md#core-10-6>) | Pi、systemd、安装更新、完整内容发布演练、日志通知、备份、恢复与回滚 | 尚未开始 | 尚未开始 |
@@ -52,7 +52,7 @@
 | [TASK-0307](tasks/TASK-0307.md) | 抽卡数据库操作 | 待审查 | TASK-0206 | [#27](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/27)（已合并，待用户标记） |
 | [TASK-0308](tasks/TASK-0308.md) | 抽卡资格与当日结果取回 | 待审查 | TASK-0302、TASK-0303、TASK-0304、TASK-0306、TASK-0307 | [#28](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/28)（已合并，待用户标记） |
 | [TASK-0309](tasks/TASK-0309.md) | 新抽卡完整流程 `draw` | 待审查 | TASK-0305、TASK-0306、TASK-0308 | [#29](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/29)（已合并，待用户标记） |
-| [TASK-0310](tasks/TASK-0310.md) | 抽卡集成测试（Integration Tests） | 待审查 | TASK-0309 | [比较分支](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0310-draw-integration?expand=1) |
+| [TASK-0310](tasks/TASK-0310.md) | 抽卡集成测试（Integration Tests） | 待审查 | TASK-0309 | [#30](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/30)（已合并，待用户标记） |
 | TASK-0401 | 个人资料 `profile` | 待开始 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | — |
 | TASK-0402 | 背包查询 `inventory` | 待开始 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | — |
 | TASK-0403 | `health` 底层检查项 | 待开始 | TASK-0302、TASK-0306、TASK-0307、TASK-0309 | — |
@@ -112,6 +112,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 
 | 编号与涉及任务 | 待确认问题 | 依据 |
 | --- | --- | --- |
+| D8 · 0306、0603（阶段三审查 R1） | 0306 在构建期用 Python 3 生成 NFD 表（`find_package(Python3 REQUIRED)`），E§2.1 构建依赖未列。可选：A 批准并同步 E§2.1；B 将生成表纳入仓库，去掉构建期 Python（推荐，构建依赖不变且 Unicode 版本固定）。阶段四可继续，须在 0603 安装流程前定案。 | E§2.1、E§5.12、S§8.2 |
 | D5 · 0101、0105、0106、0603、0606 | 首批正式系列、预留号段及启用状态待用户确认。阶段一可用隔离样例验收并进入阶段二。首次准备正式内容前另行交付登记和模板，0606 须核对获批值。 | S§5.3、S§7.1–7.2，C§4.4、C§8.4、C§10.1 |
 
 ## 下一步与交接（Next Steps and Handoff）
@@ -120,7 +121,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
 3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二审查结论为通过，修复已合并（#20），完成标记由用户处理。D5 在首次正式内容准备前确认。
 
-**最近交接（2026-12-20 · TASK-0310）**　基于 `c351a61`，在 `tests/engine_integration/` 新增 8 个抽卡进程用例。通过独立测试构建注入时钟与随机数，正式进程验证并发。WSL Release 零警告，GCC 严格检查及 Python 缩进检查通过。CTest 92 例、2398 条断言，进程 38/38，工具及入口 74/74 全部通过。双进程和跨重置等待各重复 20 轮通过。详见 [TASK-0310](tasks/TASK-0310.md)。无新增待决项，未运行 Pi 演练。Windows 和 WSL 均无 `gh`，提供比较页面。
+**最近交接（2026-12-20 · 阶段三审查）**　在 `review/phase-3` 独立审查 TASK-0301 至 TASK-0310（`37035bf..5e2a82f`，#21–#30 均已合并），只改记录文件。结论为**通过**：无 Critical 或 High，C§10.3「必须验证」五项均有进程测试，各任务验收标准逐条有对应用例。WSL 实测 `python3 tests/run_all.py` 退出码 0，CTest 1/1（92 例、2398 条断言），进程 38/38，工具及入口 74/74。含测试辅助目标的 Release 构建零警告，正式引擎无测试替身符号。未运行 Pi 演练、Windows 原生构建，仓库无 C++/Python lint 目标。R1（Medium）需用户决定，见待决事项 D8。问题逐条记入各任务「审查记录」。
 
 **阶段二审查跟踪**
 
@@ -135,4 +136,17 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 | R7 | 0204 | Low | 迁移目录缺失时留下版本 0 的空库 | 未处理，0406 先校验路径 |
 | R8 | 0206 | Low | 尚未进行进程级验证 | 0302 覆盖协议、路径和缺库，正式迁移与综合验证留给 0406、0407 |
 
-下一步审查 TASK-0310。TASK-0309 已合并，TASK-0401 个人资料 `profile` 的前置任务均已合并。
+**阶段三审查跟踪**
+
+| 编号 | 任务 | 级别 | 问题 | 处理结果 |
+| --- | --- | --- | --- | --- |
+| R1 | 0306 | Medium | 构建期新增 Python 3 依赖，E§2.1 未列，Unicode 版本随构建机 | 待用户决定（D8） |
+| R2 | 0302 | Low | `MIGRATION_ERROR` 固定消息只描述目录不可用 | 未处理，建议 0406 改为中性文案 |
+| R3 | 0307 | Low | `db.cpp` 依赖卡片与概率模块并计算下一连续次数 | 建议，未处理 |
+| R4 | 0302、0306、0308 | Low | `content.h`、`paths.*`、`draw_attempt.h`、`generate_name_table.py` 不在 E§5.1 目录表 | 建议下次修订 E§5.1 时补列 |
+| R5 | 0310 | Low | `draw_test_engine` 重编译并链接同名目标，正式引擎无替身仅手动核对 | 建议改用独立测试库并自动断言 |
+| R6 | 0309 | Low | `test_new_draw.py` 用真实时钟和默认重置，跨 09:00 UTC 可能偶发失败 | 建议平移重置小时 |
+| R7 | 0301–0310 | Low | 任务表头 PR 字段仍为比较链接 | 看板已改为 #30，任务表头待修 |
+| R8 | 0306 | Low | 使用已弃用的 `std::wstring_convert` | 建议与 R1 一并处理 |
+
+下一步由用户决定 D8，并标记阶段三任务完成。阶段四 TASK-0401 个人资料 `profile` 的前置任务均已合并，可以开始。
