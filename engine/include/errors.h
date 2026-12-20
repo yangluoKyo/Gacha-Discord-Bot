@@ -24,7 +24,7 @@ inline nlohmann::json failure(std::string_view code) {
         {"POOL_EMPTY", "No enabled cards."},
         {"CARD_NOT_FOUND", "Card not found."},
         {"DB_ERROR", "Database operation failed."},
-        {"MIGRATION_ERROR", "Migration directory unavailable."},
+        {"MIGRATION_ERROR", "Migration validation or execution failed."},
         {"SCHEMA_OUTDATED", "Database schema is outdated."},
         {"SCHEMA_TOO_NEW", "Database schema is newer than this engine supports."},
         {"INTERNAL_ERROR", "Internal engine error."},

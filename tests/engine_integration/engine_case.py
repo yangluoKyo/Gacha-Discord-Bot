@@ -1,4 +1,4 @@
-"""Shared subprocess harness. Only the three test paths reach either executable."""
+"""Shared subprocess harness. Only the three test paths reach engine processes."""
 
 import json
 import os
@@ -14,7 +14,7 @@ SUFFIX = ".exe" if os.name == "nt" else ""
 if (BUILD / "Release" / ("inudoge-engine" + SUFFIX)).is_file():
     BUILD = BUILD / "Release"
 ENGINE = BUILD / ("inudoge-engine" + SUFFIX)
-PREPARE = BUILD / ("prepare_test_db" + SUFFIX)
+MIGRATE_V3 = BUILD / ("migrate_test_engine" + SUFFIX)
 PLAYERS = ("draw", "profile", "inventory")
 
 
@@ -43,10 +43,15 @@ class EngineCase(unittest.TestCase):
             "MIGRATION_DIR": str(self.sql),
         }
         if self.prepare_database:
-            subprocess.run(
-                [PREPARE], cwd=self.root, env=self.paths, check=True, timeout=15
-            )
+            self.response(request("migrate"), "migrate")
             self.assertTrue(self.db.is_file())
+
+    def upgrade_to_v3(self):
+        (self.sql / "002_future.sql").write_bytes(b"CREATE TABLE future_v2(id INTEGER);\n")
+        (self.sql / "003_future.sql").write_bytes(b"CREATE TABLE future_v3(id INTEGER);\n")
+        result = self.response(request("migrate"), "migrate", executable=MIGRATE_V3)
+        self.assertEqual(result["schema_version"], 3)
+        self.assertEqual(result["applied_count"], 2)
 
     def invoke(self, payload, *, paths=None, stdout=subprocess.PIPE, executable=ENGINE):
         raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
@@ -70,6 +75,9 @@ class EngineCase(unittest.TestCase):
             self.assertEqual(result["error_code"], error)
             self.assertIsInstance(result["message"], str)
             self.assertTrue(result["message"])
+        if action == "migrate" and error is None:
+            self.assertIs(type(result["schema_version"]), int)
+            self.assertIs(type(result["applied_count"]), int)
         if action == "health" and error not in ("INVALID_ARGUMENT", "UNSUPPORTED_PROTOCOL_VERSION"):
             self.assertEqual(set(result["checks"]), {
                 "database", "schema", "migration_dir", "settings",

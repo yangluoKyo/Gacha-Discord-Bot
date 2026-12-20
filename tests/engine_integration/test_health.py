@@ -3,11 +3,10 @@
 import json
 import shutil
 import sqlite3
-import subprocess
 from contextlib import closing
 from pathlib import Path
 
-from engine_case import EngineCase, PREPARE, request
+from engine_case import EngineCase, request
 
 
 class HealthTest(EngineCase):
@@ -101,11 +100,9 @@ class HealthTest(EngineCase):
             conn.execute("PRAGMA journal_mode=WAL")
         self.health("SCHEMA_OUTDATED", paths={"DB_PATH": str(old)}, version=0,
                     schema="SCHEMA_OUTDATED", card_refs="skipped")
-        (self.sql / "002_future.sql").write_bytes(b"CREATE TABLE future(id INTEGER);\n")
-        subprocess.run([PREPARE, "--next-version"], cwd=self.root, env=self.paths,
-                       check=True, timeout=15)
+        self.upgrade_to_v3()
         self.pool.unlink()
-        self.health("SCHEMA_TOO_NEW", version=2, schema="SCHEMA_TOO_NEW",
+        self.health("SCHEMA_TOO_NEW", version=3, schema="SCHEMA_TOO_NEW",
                     pool="POOL_INVALID", card_refs="skipped", active_pool="skipped")
 
     def test_ac3_paths_and_independent_settings(self):

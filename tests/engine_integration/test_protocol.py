@@ -6,7 +6,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from engine_case import ENGINE, EngineCase, PLAYERS, request
+from engine_case import BUILD, ENGINE, EngineCase, PLAYERS, SUFFIX, request
 
 
 class ProtocolTest(EngineCase):
@@ -30,6 +30,7 @@ class ProtocolTest(EngineCase):
             (request("profile", seed=1), "profile", "INVALID_ARGUMENT"),
             (request("draw", now="yesterday"), "draw", "INVALID_ARGUMENT"),
             (request("migrate", user_id="1"), "migrate", "INVALID_ARGUMENT"),
+            (request("migrate", schema_version=3), "migrate", "INVALID_ARGUMENT"),
             (request("health", user_id=None), "health", "INVALID_ARGUMENT"),
         ):
             with self.subTest(payload=payload):
@@ -52,10 +53,9 @@ class ProtocolTest(EngineCase):
         self.assertIsNone(json.loads(process.stdout)["action"])
 
     def test_recoverable_exception(self):
-        # Until 0406, a valid migrate request reaches the unconnected action.
-        process = self.invoke(request("migrate"),
-                              paths={k: v for k, v in self.paths.items() if k != "DATA_DIR"})
-        result = self.check_response(process, "migrate", "INTERNAL_ERROR")
+        # An absent test clock makes the injected draw clock throw inside dispatch.
+        process = self.invoke(request("draw"), executable=BUILD / ("draw_test_engine" + SUFFIX))
+        result = self.check_response(process, "draw", "INTERNAL_ERROR")
         self.assertTrue(process.stderr)
         self.assertNotIn(process.stderr.strip(), process.stdout)
         self.assertNotIn(str(self.root), result["message"])

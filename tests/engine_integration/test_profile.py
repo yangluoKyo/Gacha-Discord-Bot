@@ -2,11 +2,10 @@
 
 import json
 import sqlite3
-import subprocess
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
-from engine_case import BUILD, PREPARE, SUFFIX, EngineCase, request
+from engine_case import BUILD, SUFFIX, EngineCase, request
 
 
 class ProfileTest(EngineCase):
@@ -123,11 +122,7 @@ class ProfileTest(EngineCase):
         self.assertEqual(self.snapshot(), before)
 
     def test_ac5_newer_schema(self):
-        version, = self.conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
-        future = self.sql / f"{version + 1:03}_future.sql"
-        future.write_bytes(b"CREATE TABLE future(id INTEGER);\n")
-        subprocess.run([PREPARE, "--next-version"], cwd=self.root, env=self.paths,
-                       check=True, timeout=15)
+        self.upgrade_to_v3()
         before = self.snapshot()
         self.response(request("profile"), "profile", "SCHEMA_TOO_NEW", paths=self.query_paths)
         self.assertEqual(self.snapshot(), before)
