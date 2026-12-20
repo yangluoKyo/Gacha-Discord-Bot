@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段二进行中。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201、TASK-0202、TASK-0204 已合并（#15–#17），TASK-0205 待审查。正式号段尚未确定。
+**更新于 2026-12-19 · v2.3 共 51 项有效任务，阶段二进行中。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201、TASK-0202、TASK-0204、TASK-0205 已合并（#15–#18），TASK-0206 待审查。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -13,7 +13,7 @@
 | 阶段与依据 | 范围 | 代码实现 | 测试与验收 |
 | --- | --- | --- | --- |
 | 一 · [静态数据与内容工具（Static Data and Content Tooling）](<docs/inudoge — 核心设计、日志与部署.md#core-10-1>) | 系列号段、生成工具、清单、配置结构与整数类型、完整暂存布局 | 六项任务及审查修复（R1、R10，#14）均已合并 | 内容工具本地 68/68 通过（Windows 跳过 1 例仅限 POSIX 的用例），阶段一修复后通过 |
-| 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | TASK-0201 CMake 三目标与 doctest 骨架已合并（#15）；TASK-0202 `db.h`/`db.cpp` 连接与事务封装已合并（#16）；TASK-0204 迁移机制已合并（#17）；TASK-0205 三张业务表、索引和目标版本 1 待审查 | WSL 构建 0 警告，CTest 1/1（doctest 37 例 504 断言）通过 |
+| 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | TASK-0201 CMake 三目标与 doctest 骨架已合并（#15）；TASK-0202 `db.h`/`db.cpp` 连接与事务封装已合并（#16）；TASK-0204 迁移机制已合并（#17）；TASK-0205 初始结构与目标版本 1 已合并（#18） | TASK-0206 待审查。WSL 构建 0 警告，CTest 1/1（43 例、747 条断言）通过，正式重建判定待 D6 |
 | 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | 尚未开始 | 尚未开始 |
 | 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | 尚未开始 | 尚未开始 |
 | 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | 尚未开始 | 尚未开始 |
@@ -41,8 +41,8 @@
 | [TASK-0202](tasks/TASK-0202.md) | SQLite 连接与事务封装（Transaction Management） | 待审查 | TASK-0201 | [#16](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/16)（已合并，待用户标记） |
 | [TASK-0203](tasks/TASK-0203.md) | ★ 迁移校验和（Migration Checksum）规则 | 已完成 | — | #4 |
 | [TASK-0204](tasks/TASK-0204.md) | 数据库迁移机制与表重建（Table Rebuild） | 待审查 | TASK-0202、TASK-0203 | [#17](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/17)（已合并，待用户标记） |
-| [TASK-0205](tasks/TASK-0205.md) | 初始数据库结构（Initial Schema） | 待审查 | TASK-0204 | [`task/TASK-0205-initial-schema`](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0205-initial-schema?expand=1)（无 `gh`，仅推送分支） |
-| TASK-0206 | 数据库完整性与迁移验证 | 待开始 | TASK-0204、TASK-0205 | — |
+| [TASK-0205](tasks/TASK-0205.md) | 初始数据库结构（Initial Schema） | 待审查 | TASK-0204 | [#18](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/18)（已合并，待用户标记） |
+| [TASK-0206](tasks/TASK-0206.md) | 数据库完整性与迁移验证 | 待审查 | TASK-0204、TASK-0205 | [`task/TASK-0206-db-verification`](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0206-db-verification?expand=1)（无 `gh`，仅推送分支） |
 | TASK-0301 | 请求解析与规范化（Parsing and Normalization） | 待开始 | TASK-0206 | — |
 | TASK-0302 | 引擎协议（Engine Protocol）与集成测试框架（Integration Test Framework） | 待开始 | TASK-0301 | — |
 | TASK-0303 | 游戏时钟（Game Clock） | 待开始 | TASK-0206 | — |
@@ -112,13 +112,13 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 
 | 编号与涉及任务 | 待确认问题 | 依据 |
 | --- | --- | --- |
-| D6 · 0204、0206、0406 | 引擎如何认定「需要重建表的迁移」（S§4.4 第 1、4、7 步未规定）。推荐文件首行固定标记（如 `-- inudoge:rebuild-tables`），备选为引擎内置版本列表或一律关闭外键。机制已实现，默认不视任何文件为重建；001 不需要重建，不阻塞 0205。详见 [TASK-0204](tasks/TASK-0204.md)「待确认问题」。 | S§4.2、S§4.4 |
+| D6 · 0204、0206、0406 | 正式重建判定仍待批准。推荐首行固定标记，备选为编译时版本列表。0206 临时库实测发现，漏标重建 `users` 时会级联清空背包和历史，迁移仍可提交。此前 0204 关于必然回滚的判断不适用于 001。首次编写重建迁移或接入 0406 前须确定规则。见 [TASK-0206](tasks/TASK-0206.md)「待确认问题」。 | S§2.3–2.4、S§4.2、S§4.4 |
 | D5 · 0101、0105、0106、0603、0606 | 首批正式系列、预留号段及启用状态待用户确认。阶段一可用隔离样例验收并进入阶段二。首次准备正式内容前另行交付登记和模板，0606 须核对获批值。 | S§5.3、S§7.1–7.2，C§4.4、C§8.4、C§10.1 |
 
 ## 下一步与交接（Next Steps and Handoff）
 
 1. [TASK-0503](tasks/TASK-0503.md)、[TASK-0102](tasks/TASK-0102.md)、[TASK-0203](tasks/TASK-0203.md)、[TASK-0510](tasks/TASK-0510.md)、[TASK-0613](tasks/TASK-0613.md) 已依次合并（PR #2–#6）。0613 的完成标记由用户处理。
 2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
-3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201、TASK-0202、TASK-0204 已合并（#15–#17）。下一步审查 TASK-0205，合并后开展 TASK-0206。D6 只影响表重建判定，D5 在首次正式内容准备前确认。
+3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201、TASK-0202、TASK-0204、TASK-0205 已合并（#15–#18）。下一步审查 TASK-0206，合并后可开始 TASK-0301。D6 影响重建迁移，D5 在首次正式内容准备前确认。
 
-**最近交接（2026-12-19 · TASK-0205）**　分支 `task/TASK-0205-initial-schema` 基于 `main` 的 `2f3f9ce`。新增 `engine/sql/001_initial.sql`，在 `engine/include/db.h` 确定目标版本 1，`tests/engine_unit/test_migration.cpp` 增加 6 例。WSL Release 构建 0 警告，CTest 1/1（37 例、504 条断言）和 Python 68/68 通过。Windows Python 67 通过、1 跳过，SQL 字节与 S§2.2–2.5 一致，Windows 与 WSL 的 SHA-256 一致。未运行 Windows 原生 C++ 构建、Pi 演练或操作入口测试。无本任务待决项。未安装 `gh`，按要求只推分支，比较链接与验证命令见 [TASK-0205](tasks/TASK-0205.md)。
+**最近交接（2026-12-19 · TASK-0206）**　分支 `task/TASK-0206-db-verification` 基于 `main` 的 `6d7e32a`。在 `tests/engine_unit/test_migration.cpp` 新增 6 例，使用 001 副本和临时数据库验证写探测、三表事务、整数概率、迁移预检、重建及失败重试。WSL Release 构建 0 警告，CTest 1/1（43 例、747 条断言）和 Python 68/68 通过。Windows Python 67 通过、1 跳过。单独取消重建判定的对照实验失败，确认 D6 有数据丢失风险。正式判定、操作入口黑盒测试和 Pi 演练未验证。无 `gh`，仅推送分支。命令、结果和待决方案见 [TASK-0206](tasks/TASK-0206.md)。
