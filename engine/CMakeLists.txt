@@ -8,6 +8,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(SQLite3 REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+# Match the generator's Unicode normalization without a runtime Python dependency.
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/name_table.inc
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/generate_name_table.py
+            ${CMAKE_CURRENT_BINARY_DIR}/name_table.inc
+    DEPENDS generate_name_table.py
+    VERBATIM
+)
 
 # Core static library: every engine source of E§5.1 except main.cpp.
 # Later tasks append their source files here.
@@ -22,6 +32,8 @@ add_library(inudoge_core STATIC
     src/actions/health.cpp
     src/actions/migrate.cpp
     src/game_time.cpp
+    src/card_repository.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/name_table.inc
     src/pool.cpp
     src/probability.cpp
     src/rng.cpp
@@ -30,8 +42,9 @@ add_library(inudoge_core STATIC
     src/migration.cpp
 )
 target_compile_features(inudoge_core PUBLIC cxx_std_20)
-target_include_directories(inudoge_core PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
+target_include_directories(inudoge_core
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE ${CMAKE_CURRENT_BINARY_DIR}
 )
 target_include_directories(inudoge_core SYSTEM PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party

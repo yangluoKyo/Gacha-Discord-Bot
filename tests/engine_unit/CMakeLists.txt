@@ -5,6 +5,7 @@ add_executable(inudoge_engine_tests
     test_request.cpp
     test_game_time.cpp
     test_settings.cpp
+    test_card_pool.cpp
     test_probability.cpp
     test_rng.cpp
     test_distribution.cpp

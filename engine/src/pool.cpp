@@ -1,4 +1,6 @@
 #include "pool.h"
+#include "content.h"
+#include "probability.h"
 
 #include <nlohmann/json.hpp>
 
@@ -74,6 +76,52 @@ GameSettings load_settings(const std::filesystem::path& data_dir) {
     } catch (const Json::exception&) {
         throw SettingsError{};
     }
+}
+
+EnabledSeries load_pool(const std::filesystem::path& data_dir) {
+    try {
+        const auto root = content::read_json(data_dir / "config" / "pool.json", "POOL_INVALID");
+        const auto& series = root.at("series");
+        if (!series.is_object()) {
+            throw ContentError("POOL_INVALID");
+        }
+        EnabledSeries enabled;
+        for (const auto& [key, entry] : series.items()) {
+            if (!content::valid_series(key) || !entry.at("active").is_boolean()) {
+                throw ContentError("POOL_INVALID");
+            }
+            // Check even inactive references. Parsing the contents belongs to load_cards().
+            content::open_file(data_dir / "cards" / key / "cards.json", "POOL_INVALID");
+            if (entry.at("active").get<bool>()) {
+                enabled.insert(key);
+            }
+        }
+        return enabled;
+    } catch (const Json::exception&) {
+        throw ContentError("POOL_INVALID");
+    }
+}
+
+ActivePool build_active_pool(const CardRepository& cards, const EnabledSeries& enabled,
+                             const GameSettings& settings) {
+    ActivePool pool;
+    // The repository's string keys give stable order independent of directory iteration.
+    for (const auto& [id, card] : cards) {
+        if (enabled.contains(card.series)) {
+            auto& group = pool[card.rarity];
+            group.ids.push_back(id);
+            group.weights.push_back(card.weight);
+        }
+    }
+    if (pool.empty()) {
+        throw ContentError("POOL_EMPTY");
+    }
+    for (const auto rarity : reachable_rarities(settings)) {
+        if (!pool.contains(rarity)) {
+            throw ContentError("POOL_INVALID");
+        }
+    }
+    return pool;
 }
 
 }  // namespace inudoge
