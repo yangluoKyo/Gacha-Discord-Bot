@@ -57,7 +57,7 @@ class EngineCase(unittest.TestCase):
         raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         return subprocess.run(
             [executable], cwd=self.root, env=self.paths if paths is None else paths,
-            input=raw, stdout=stdout, stderr=subprocess.PIPE, timeout=15,
+            input=raw, stdout=stdout, stderr=subprocess.PIPE, timeout=15, check=False,
         )
 
     def response(self, payload, action, error=None, **kwargs):
@@ -75,10 +75,17 @@ class EngineCase(unittest.TestCase):
             self.assertEqual(result["error_code"], error)
             self.assertIsInstance(result["message"], str)
             self.assertTrue(result["message"])
+        if action in PLAYERS and error is None:
+            self.assertIsInstance(result["user_id"], str)
+            self.check_player_result(action, result)
+        if error == "ALREADY_DREW_TODAY":
+            self.check_card(result["today_card"])
+            self.assertRegex(result["next_draw_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         if action == "migrate" and error is None:
             self.assertIs(type(result["schema_version"]), int)
             self.assertIs(type(result["applied_count"]), int)
         if action == "health" and error not in ("INVALID_ARGUMENT", "UNSUPPORTED_PROTOCOL_VERSION"):
+            self.assertIsInstance(result["checks"], dict)
             self.assertEqual(set(result["checks"]), {
                 "database", "schema", "migration_dir", "settings",
                 "pool", "cards", "card_refs", "active_pool",
@@ -87,3 +94,37 @@ class EngineCase(unittest.TestCase):
                 self.assertIsInstance(status, str)
             self.assertIn(type(result["schema_version"]), (int, type(None)))
         return result
+
+    def check_card(self, card):
+        for key in ("id", "name", "series", "rarity", "image_path"):
+            self.assertIsInstance(card[key], str)
+        self.assertTrue(Path(card["image_path"]).is_absolute())
+        if "display_name" in card:
+            self.assertIsInstance(card["display_name"], str)
+
+    def check_player_result(self, action, result):
+        if action == "inventory":
+            for key in ("page", "page_size", "total_items", "total_pages"):
+                self.assertIs(type(result[key]), int)
+            self.assertIsInstance(result["cards"], list)
+            for card in result["cards"]:
+                self.check_card(card)
+                self.assertIsInstance(card["first_obtained_at"], str)
+            return
+
+        stats = result["stats"]
+        for key in ("total_draws", "non_ur_streak"):
+            self.assertIs(type(stats[key]), int)
+        if action == "profile":
+            for key in ("unique_cards", "unique_ur_cards"):
+                self.assertIs(type(stats[key]), int)
+            self.assertIs(type(stats["drew_today"]), bool)
+            rates = (stats["current_ur_rate_bp"],)
+        else:
+            self.check_card(result["card"])
+            draw = result["draw"]
+            self.assertIs(type(draw["is_new"]), bool)
+            rates = (draw["ur_rate_bp"], draw["next_ur_rate_bp"])
+        for rate in rates:
+            self.assertIs(type(rate), int)
+            self.assertTrue(0 <= rate <= 10000)

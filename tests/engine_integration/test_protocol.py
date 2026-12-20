@@ -6,7 +6,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from engine_case import BUILD, ENGINE, EngineCase, PLAYERS, SUFFIX, request
+from engine_case import BUILD, ENGINE, PLAYERS, SUFFIX, EngineCase, request
 
 
 class ProtocolTest(EngineCase):
@@ -21,6 +21,7 @@ class ProtocolTest(EngineCase):
     def test_first_error_before_paths(self):
         for payload, action, code in (
             ({"action": "bogus"}, None, "INVALID_ARGUMENT"),
+            (request(None, protocol_version=2, user_id=False), None, "UNSUPPORTED_PROTOCOL_VERSION"),
             ({"protocol_version": 1}, None, "INVALID_ACTION"),
             (request(5), None, "INVALID_ACTION"),
             (request("bogus", user_id=False), None, "INVALID_ACTION"),
@@ -46,6 +47,26 @@ class ProtocolTest(EngineCase):
                 self.response(request(action, protocol_version=2, user_id=False),
                               action, "UNSUPPORTED_PROTOCOL_VERSION")
 
+    def test_ac2_error_priority_across_actions(self):
+        for action in (*PLAYERS, "health", "migrate"):
+            # Remove one failure at a time. No valid runtime paths are available.
+            invalid = request(action, user_id=False, extra=True)
+            if action == "inventory":
+                invalid["page"] = 0
+            cases = [
+                ({**invalid, "protocol_version": 2}, action, "UNSUPPORTED_PROTOCOL_VERSION"),
+                (invalid, action, "INVALID_USER_ID" if action in PLAYERS else "INVALID_ARGUMENT"),
+                (request(action, extra=True), action, "INVALID_ARGUMENT"),
+            ]
+            if action == "inventory":
+                cases.append((request(action, page=0, extra=True), action, "INVALID_ARGUMENT"))
+            for payload, echo, code in cases:
+                with self.subTest(payload=payload):
+                    for body in (payload, dict(reversed(payload.items()))):
+                        result = self.response(body, echo, code, paths={})
+                        self.assertNotIn("checks", result)
+                        self.assertNotIn("schema_version", result)
+
     def test_diagnostics_do_not_echo_untrusted_fields(self):
         process = self.invoke(request("untrusted-marker"))
         self.assertEqual(process.returncode, 0)
@@ -65,7 +86,7 @@ class ProtocolTest(EngineCase):
         with (self.root / "write-only").open("wb") as stream:
             process = subprocess.run(
                 [ENGINE], cwd=self.root, env=self.paths, stdin=stream,
-                capture_output=True, timeout=15,
+                capture_output=True, timeout=15, check=False,
             )
         self.assertNotEqual(process.returncode, 0)
         self.assertFalse(process.stdout)

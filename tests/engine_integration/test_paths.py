@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from engine_case import EngineCase, PLAYERS, request
+from engine_case import PLAYERS, EngineCase, request
 
 
 class PathsTest(EngineCase):
@@ -50,12 +50,14 @@ class PathsTest(EngineCase):
                 path.chmod(mode)
 
     def test_environment_isolation(self):
-        with patch("subprocess.run", wraps=subprocess.run) as run:
-            self.response(request("draw", user_id=""), "draw", "INVALID_USER_ID")
-        env = run.call_args.kwargs["env"]
-        self.assertEqual(set(env), {"DATA_DIR", "DB_PATH", "MIGRATION_DIR"})
-        for value in env.values():
-            self.assertTrue(Path(value).resolve().is_relative_to(self.root))
+        for action in (*PLAYERS, "health", "migrate"):
+            with self.subTest(action=action), patch("subprocess.run", wraps=subprocess.run) as run:
+                self.response(request(action, extra=True), action, "INVALID_ARGUMENT")
+                env = run.call_args.kwargs["env"]
+                self.assertEqual(env, {"DATA_DIR": str(self.data), "DB_PATH": str(self.db),
+                                       "MIGRATION_DIR": str(self.sql)})
+                for value in env.values():
+                    self.assertTrue(Path(value).resolve().is_relative_to(self.root))
 
     def test_migrated_database_and_independent_health_checks(self):
         result = self.response(request("health"), "health", "MIGRATION_ERROR",
