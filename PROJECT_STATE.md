@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段五已开始。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1、R8 修复已合并（#32）。TASK-0401 已合并（#33），TASK-0402 已合并（#34），TASK-0403 已合并（#35），TASK-0404 已合并（#36），TASK-0406 已合并（#37），TASK-0407 已合并（#38），阶段四独立审查通过并已合并（#39）。TASK-0501 待审查。正式号段尚未确定。
+**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段五已开始。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1、R8 修复已合并（#32）。TASK-0401 已合并（#33），TASK-0402 已合并（#34），TASK-0403 已合并（#35），TASK-0404 已合并（#36），TASK-0406 已合并（#37），TASK-0407 已合并（#38），阶段四独立审查通过并已合并（#39）。TASK-0501 已合并（#40），TASK-0502 待审查。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -16,7 +16,7 @@
 | 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | TASK-0201 CMake 三目标与 doctest 骨架已合并（#15）；TASK-0202 `db.h`/`db.cpp` 连接与事务封装已合并（#16）；TASK-0204 迁移机制已合并（#17）；TASK-0205 初始结构与目标版本 1 已合并（#18） | TASK-0206 已合并（#19），阶段二审查结论为通过。WSL 构建 0 警告，CTest 1/1（43 例、747 条断言）通过。审查修复实现 D7 重建标记，修复后 43 例、797 条断言通过 |
 | 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | TASK-0301 至 TASK-0310 已合并（#21–#30） | CTest 1/1（92 例、2398 条断言），进程 38/38 通过。覆盖默认 99 抽、跨重置等待、同日并发、坏池取回及失败回滚。阶段三独立审查结论为通过，D8 方案 B 修复已合并（#32） |
 | 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | TASK-0401 `profile` 已合并（#33），TASK-0402 `inventory` 已合并（#34），TASK-0403 `health` 底层检查已合并（#35），TASK-0404 八项编排已合并（#36），TASK-0406 `migrate` 已合并（#37），TASK-0407 综合验证已合并（#38） | `profile` 进程测试 7/7 通过，覆盖六项统计、未建档、依赖隔离与错误响应；背包进程测试 10/10 通过，覆盖完整收藏、筛选、排序、分页、空结果与依赖隔离；`health` 底层 4 个单元用例、6 个数据库进程用例及 10 个编排进程用例通过，覆盖首错、跳过、独立项继续及暂存内容恢复。迁移专项 9/9 通过，覆盖建库、升级、校验、重建与部分提交。五操作综合验证新增 7 例通过，覆盖六条执行路径、请求首错、依赖隔离及结构版本。阶段四独立审查复测 CTest 96 例、2461 条断言，进程 87/87，结论为通过，R1–R6 均为 Low |
-| 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | TASK-0501 完成 Bot 包、启动配置、单服务器命令注册与权限服务，待审查 | 模拟测试 10/10 和 ESLint 通过，尚未接入命令业务与完整分派 |
+| 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | TASK-0501 机器人基础与权限已合并（#40），TASK-0502 响应协议、错误映射与日志待审查 | 模拟测试 24/24 和 ESLint 通过，进程调用、命令业务与完整分派待接入 |
 | 六 · [生产部署（Production Deployment）](<docs/inudoge — 核心设计、日志与部署.md#core-10-6>) | Pi、systemd、安装更新、完整内容发布演练、日志通知、备份、恢复与回滚 | 尚未开始 | 尚未开始 |
 | 七 · [验收（Acceptance Tests）](<docs/inudoge — 核心设计、日志与部署.md#core-10-7>) | 按 C§9.1–9.6 逐项核验稳定版 | 尚未开始 | 尚未开始 |
 
@@ -59,8 +59,8 @@
 | [TASK-0404](tasks/TASK-0404.md) | `health` 编排与完整验证 | 待审查 | TASK-0403 | [#36](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/36)（已合并，待用户标记） |
 | [TASK-0406](tasks/TASK-0406.md) | `migrate` 操作接入与迁移验证 | 待审查 | TASK-0401、TASK-0402、TASK-0404 | [#37](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/37)（已合并，待用户标记） |
 | [TASK-0407](tasks/TASK-0407.md) | 五操作协议与依赖矩阵（Dependency Matrix）综合验证 | 待审查 | TASK-0310、TASK-0401、TASK-0402、TASK-0404、TASK-0406 | [#38](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/38)（已合并，待用户标记） |
-| [TASK-0501](tasks/TASK-0501.md) | 机器人（Bot）基础、环境与权限 | 待审查 | TASK-0407 | [`task/TASK-0501-bot-foundation`](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0501-bot-foundation?expand=1) |
-| TASK-0502 | 响应协议（Response Protocol）、错误映射（Error Mapping）与日志（Logging） | 待开始 | TASK-0501 | — |
+| [TASK-0501](tasks/TASK-0501.md) | 机器人（Bot）基础、环境与权限 | 待审查 | TASK-0407 | [#40](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/40)（已合并，待用户标记） |
+| [TASK-0502](tasks/TASK-0502.md) | 响应协议（Response Protocol）、错误映射（Error Mapping）与日志（Logging） | 待审查 | TASK-0501 | [`task/TASK-0502-engine-protocol`](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0502-engine-protocol?expand=1) |
 | [TASK-0503](tasks/TASK-0503.md) | ★ 系列标识与 `customId` 编码决定 | 已完成 | — | #2 |
 | TASK-0504 | 引擎调用器 `engineRunner.js` | 待开始 | TASK-0502 | — |
 | TASK-0505 | 卡片展示、附件与全部格式化函数 | 待开始 | TASK-0501、TASK-0510 | — |
@@ -120,7 +120,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
 3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二审查结论为通过，修复已合并（#20），完成标记由用户处理。D5 在首次正式内容准备前确认。
 
-**最近交接（2026-12-20 · TASK-0501）**　基于 `main` 的 `3643b57`（#39）新增 Bot 包和注册入口，完成 `bot/config/`、`index.js`、`permissionService.js`、`tests/bot/` 及默认测试入口。WSL `python3 tests/run_all.py` 退出 0，Release 构建通过，CTest 1/1（96 例、2461 条断言）、引擎进程 87/87、Bot 10/10、工具及入口 78/78 通过。Windows Node.js 24.19.0 下仅装运行依赖也通过 10/10，恢复开发依赖后 `npm run lint` 通过。未连接 Discord、注册真实命令或运行部署演练。Windows 与 WSL 无 `gh`，看板提供比较链接。无新增待决项。阶段四 E§12.2 运行账户及部署调用方识别 `ok=false` 的核验仍留给 TASK-0611、TASK-0603。
+**最近交接（2026-12-20 · TASK-0502）**　基于 `main` 的 `78f0894`（#40），新增 `bot/services/engineProtocol.js`、`logger.js`、`bot/presentation/errorMessages.js` 和 `tests/bot/` 下 14 例测试。WSL `python3 tests/run_all.py` 退出 0，Release 构建通过，CTest 1/1（96 例、2461 条断言）、引擎进程 87/87、Bot 24/24、工具及入口 78/78 通过。Windows Node.js 24.19.0 下 `npm --prefix bot test` 和 `npm --prefix bot run lint` 通过。未连接 Discord、注册真实命令或执行部署演练。Windows 与 WSL 均无 `gh`，看板提供比较链接。无新增待决项。阶段四 E§12.2 运行账户及部署调用方识别 `ok=false` 的核验仍留给 TASK-0611、TASK-0603。
 
 **阶段二审查跟踪**
 
@@ -159,4 +159,4 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 | R5 | 0407 | Low | `test_paths.py` 环境隔离用例只断言测试自身传入的字典 | 建议注入凭据变量后断言结果不变，或在 TASK-0504 验证 |
 | R6 | 0401–0407 | Low | 任务表头 PR 字段仍为比较链接，0401 交接写「未合并」 | 看板 0407 已改为 #38，任务表头待修 |
 
-下一步审查并合并 TASK-0501，之后可开展 TASK-0502 的响应协议、错误映射与日志。阶段四 R1–R6 不阻塞阶段五。
+下一步审查 TASK-0502，合并后由 TASK-0504 接入引擎调用器、进程状态检查和请求计时。阶段四 R1–R6 不阻塞阶段五。
