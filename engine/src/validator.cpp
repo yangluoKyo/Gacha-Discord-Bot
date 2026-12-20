@@ -1,4 +1,5 @@
 #include "validator.h"
+#include "content.h"
 
 #include <algorithm>
 #include <string>
@@ -15,16 +16,6 @@ bool decimal_id(const Json& id) {
     const auto& text = id.get_ref<const std::string&>();
     return !text.empty() && std::ranges::all_of(text, [](char c) {
         return c >= '0' && c <= '9';
-    });
-}
-
-bool valid_series(const Json& series) {
-    if (!series.is_string()) {
-        return false;
-    }
-    const auto& text = series.get_ref<const std::string&>();
-    return !text.empty() && text.size() <= 32 && std::ranges::all_of(text, [](char c) {
-        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
     });
 }
 
@@ -46,8 +37,11 @@ bool valid_inventory(const Command& command) {
         rarity != "SR" && rarity != "SSR" && rarity != "UR") {
         return false;
     }
-    if (command.raw.contains("series") && !valid_series(fields.at("series"))) {
-        return false;
+    if (command.raw.contains("series")) {
+        const auto& series = fields.at("series");
+        if (!series.is_string() || !content::valid_series(series.get_ref<const std::string&>())) {
+            return false;
+        }
     }
     const auto& sort = fields.at("sort");
     const auto& order = fields.at("order");

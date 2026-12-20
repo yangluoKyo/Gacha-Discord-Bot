@@ -1,8 +1,11 @@
 #pragma once
 
+#include "card_repository.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <stdexcept>
+#include <vector>
 
 namespace inudoge {
 
@@ -24,5 +27,16 @@ struct SettingsError : std::runtime_error {
 
 // E§5.8: independent of pool.json. Throws SettingsError on invalid settings.
 GameSettings load_settings(const std::filesystem::path& data_dir);
+
+struct Candidates {
+    std::vector<std::string> ids;
+    std::vector<int> weights;  // Same indices as ids, ready for roll_card().
+};
+using ActivePool = std::map<Rarity, Candidates>;
+
+// E§4.4: pool references can be checked independently of cards and settings.
+EnabledSeries load_pool(const std::filesystem::path& data_dir);
+ActivePool build_active_pool(const CardRepository& cards, const EnabledSeries& enabled,
+                             const GameSettings& settings);
 
 }  // namespace inudoge
