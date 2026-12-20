@@ -1,5 +1,6 @@
 // TASK-0204: schema_migrations, migration.cpp orchestration and table rebuilds.
 // TASK-0205: initial schema, using a copy of the repository migration.
+// TASK-0206: transaction and migration checks on populated initial databases.
 // Each test uses its own temporary DB_PATH and MIGRATION_DIR and inspects the
 // database through db.h. This file also checks that migration.h does not expose SQLite.
 
@@ -637,18 +638,19 @@ void collect(Database& db, std::string_view user, std::string_view time) {
 }
 
 void draw(Database& db, std::string_view user, std::string_view day, std::string_view time,
-          std::optional<int> rate = 200, int streak = 0, int is_new = 1) {
+          std::optional<int> rate = 200, int streak = 0, int is_new = 1,
+          std::string_view card = "9") {
     auto stmt = db.prepare(
         "INSERT INTO draw_history(user_id, card_id, card_name, series, rarity, draw_day,"
         " drawn_at, ur_rate_bp, non_ur_streak_before, is_new)"
-        " VALUES (?1, '9', 'Sample', 'series_01', 'R', ?2, ?3, ?4, ?5, ?6)");
+        " VALUES (?1, ?7, 'Sample', 'series_01', 'R', ?2, ?3, ?4, ?5, ?6)");
     stmt.bind(1, user).bind(2, day).bind(3, time);
     if (rate) {
         stmt.bind(4, *rate);
     } else {
         stmt.bind_null(4);
     }
-    stmt.bind(5, streak).bind(6, is_new).run();
+    stmt.bind(5, streak).bind(6, is_new).bind(7, card).run();
 }
 
 // A syntax or binding error must not count as a rejected row.
@@ -808,4 +810,228 @@ TEST_CASE("0205 AC6 history index order and one draw per player per game day (S�
     draw(db, other, game_day, kFixedTime);
     draw(db, player, following_day, next_time, 200, 1, 0);
     CHECK(scalar(db, "SELECT count(*) FROM draw_history") == 3);
+}
+
+// ---- TASK-0206: integrity across transactions and migrations ----------------
+
+namespace {
+
+// Fixed rows for storage tests only. No game clock, sampling or protocol involved.
+void seed_player(Database& db) {
+    WriteTransaction tx(db);
+    add_player(db, player);
+    db.prepare("UPDATE users SET total_draws = 1, non_ur_streak = 1, last_draw_day = ?1"
+               " WHERE user_id = ?2").bind(1, game_day).bind(2, player).run();
+    collect(db, player, kFixedTime);
+    draw(db, player, game_day, kFixedTime);
+    tx.commit();
+}
+
+void check_seed(Database& db) {
+    CHECK(scalar(db, "SELECT count(*) FROM users") == 1);
+    CHECK(scalar(db, "SELECT count(*) FROM inventory") == 1);
+    CHECK(scalar(db, "SELECT count(*) FROM draw_history") == 1);
+    auto row = db.prepare(
+        "SELECT total_draws, non_ur_streak, last_draw_day, created_at, updated_at,"
+        " first_obtained_at, draw_day, drawn_at, ur_rate_bp, non_ur_streak_before, is_new"
+        " FROM users JOIN inventory USING(user_id) JOIN draw_history USING(user_id, card_id)"
+        " WHERE user_id = ?1 AND card_id = '9'");
+    row.bind(1, player);
+    REQUIRE(row.step());
+    CHECK(row.column_int64(0) == 1);
+    CHECK(row.column_int64(1) == 1);
+    CHECK(row.column_text(2) == game_day);
+    CHECK(row.column_text(3) == kFixedTime);
+    CHECK(row.column_text(4) == kFixedTime);
+    CHECK(row.column_text(5) == kFixedTime);
+    CHECK(row.column_text(6) == game_day);
+    CHECK(row.column_text(7) == kFixedTime);
+    CHECK(row.column_int64(8) == 200);
+    CHECK(row.column_int64(9) == 0);
+    CHECK(row.column_int64(10) == 1);
+}
+
+}  // namespace
+
+TEST_CASE("0206 AC1 a write probe preserves player data, migration records and WAL (S§9.1)") {
+    TempDir dir;
+    auto writer = initial_database(dir);
+    seed_player(writer);
+    const auto before = history(dir.db());
+    auto probe = Database::open(dir.db(), OpenMode::ExistingCheckOnly);
+    REQUIRE(probe.journal_mode() == "wal");
+    probe.probe_writable();
+    CHECK_FALSE(probe.in_transaction());
+    CHECK(probe.journal_mode() == "wal");
+    CHECK(history(dir.db()) == before);
+    check_seed(probe);
+    WriteTransaction tx(writer);
+    tx.rollback();
+}
+
+TEST_CASE("0206 AC2 failed history insert rolls back all preceding writes (S§3.1, S§9.1)") {
+    TempDir dir;
+    auto db = initial_database(dir);
+    auto reader = Database::open(dir.db(), OpenMode::ExistingCheckOnly);
+    // Fail only the last write, after the user and inventory changes are visible locally.
+    db.exec("CREATE TEMP TRIGGER reject_history BEFORE INSERT ON draw_history"
+            " BEGIN SELECT RAISE(ABORT, 'history unavailable'); END;");
+    SUBCASE("first draw leaves no new player") {
+        check_constraint([&] { seed_player(db); });
+        CHECK_FALSE(db.in_transaction());
+        CHECK(scalar(reader, "SELECT count(*) FROM users") == 0);
+        CHECK(scalar(reader, "SELECT count(*) FROM inventory") == 0);
+        CHECK(scalar(reader, "SELECT count(*) FROM draw_history") == 0);
+    }
+    SUBCASE("existing player keeps the previous counters, collection and history") {
+        // The trigger is local to the failing connection.
+        auto setup = Database::open(dir.db(), OpenMode::ExistingOnly);
+        seed_player(setup);
+        check_seed(reader);
+        check_constraint([&] {
+            WriteTransaction tx(db);
+            db.prepare("UPDATE users SET total_draws = 2, non_ur_streak = 2,"
+                       " last_draw_day = ?1, updated_at = ?2 WHERE user_id = ?3")
+                .bind(1, following_day).bind(2, next_time).bind(3, player).run();
+            db.prepare("INSERT INTO inventory VALUES (?1, '10', ?2)")
+                .bind(1, player).bind(2, next_time).run();
+            REQUIRE(scalar(db, "SELECT count(*) FROM inventory") == 2);
+            REQUIRE(scalar(db, "SELECT total_draws FROM users") == 2);
+            draw(db, player, following_day, next_time, 200, 1, 1, "10");
+            tx.commit();
+        });
+        CHECK_FALSE(db.in_transaction());
+        check_seed(reader);
+    }
+}
+
+TEST_CASE("0206 AC3 a repeated card keeps its first timestamp and both integer rates (S§9.1)") {
+    TempDir dir;
+    auto db = initial_database(dir);
+    seed_player(db);
+    WriteTransaction tx(db);
+    db.prepare("UPDATE users SET total_draws = 2, non_ur_streak = 2,"
+               " last_draw_day = ?1, updated_at = ?2 WHERE user_id = ?3")
+        .bind(1, following_day).bind(2, next_time).bind(3, player).run();
+    db.prepare("INSERT OR IGNORE INTO inventory(user_id, card_id, first_obtained_at)"
+               " VALUES (?1, '9', ?2)").bind(1, player).bind(2, next_time).run();
+    CHECK(scalar(db, "SELECT changes()") == 0);
+    draw(db, player, following_day, next_time, 250, 1, 0);
+    tx.commit();
+
+    auto reader = Database::open(dir.db(), OpenMode::ExistingCheckOnly);
+    CHECK(scalar(reader, "SELECT total_draws FROM users") == 2);
+    CHECK(scalar(reader, "SELECT non_ur_streak FROM users") == 2);
+    CHECK(scalar(reader, "SELECT count(*) FROM inventory") == 1);
+    auto rows = reader.prepare(
+        "SELECT first_obtained_at, draw_day, ur_rate_bp, is_new FROM draw_history"
+        " JOIN inventory USING(user_id, card_id) ORDER BY id");
+    REQUIRE(rows.step());
+    CHECK(rows.column_text(0) == kFixedTime);
+    CHECK(rows.column_text(1) == game_day);
+    CHECK(rows.column_int64(2) == 200);
+    CHECK(rows.column_int64(3) == 1);
+    REQUIRE(rows.step());
+    CHECK(rows.column_text(0) == kFixedTime);
+    CHECK(rows.column_text(1) == following_day);
+    CHECK(rows.column_int64(2) == 250);
+    CHECK(rows.column_int64(3) == 0);
+    CHECK_FALSE(rows.step());
+}
+
+TEST_CASE("0206 AC4 rerun and preflight failures preserve a populated database (S§4.3)") {
+    TempDir dir;
+    auto db = initial_database(dir);
+    seed_player(db);
+    const auto before = history(dir.db());
+    REQUIRE(before.size() == 1);
+    // Independent sha256sum of the immutable 001_initial.sql bytes (S§4.3).
+    CHECK(before[0].checksum == "a5c1ec405ef2564e4304e188a0692b418a8e3a42e1e6baf3ac92bdfd1eea9f10");
+    CHECK(migration::run(db, dir.sql(), EXPECTED_SCHEMA_VERSION, fixed_clock()).applied_count == 0);
+    dir.write("002_pending.sql", "DELETE FROM users;\n");
+    SUBCASE("changed applied file") {
+        dir.write("001_initial.sql", read_text(initial_sql) + "\n");
+    }
+    SUBCASE("invalid pending file after a valid one") {
+        dir.write("003_invalid.sql", "SELECT 1;\r\n");
+    }
+    CHECK(migration_error([&] { migration::run(db, dir.sql(), 2, fixed_clock()); }) == kMigration);
+    CHECK(history(dir.db()) == before);
+    check_seed(db);
+}
+
+TEST_CASE("0206 AC5 rebuilding users protects both cascading child tables (S§4.4)") {
+    TempDir dir;
+    auto db = initial_database(dir);
+    seed_player(db);
+    const auto before = history(dir.db());
+    REQUIRE(before.size() == 1);
+    // Synthetic version 2, classified only by the test hook. Dropping users with
+    // foreign keys enabled would cascade to inventory and draw_history.
+    const std::string rebuild =
+        "CREATE TABLE users_new (user_id TEXT PRIMARY KEY,"
+        " total_draws INTEGER NOT NULL DEFAULT 0 CHECK(total_draws >= 0),"
+        " non_ur_streak INTEGER NOT NULL DEFAULT 0 CHECK(non_ur_streak >= 0),"
+        " last_draw_day TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);"
+        "INSERT INTO users_new SELECT * FROM users;"
+        "DROP TABLE users;"
+        "ALTER TABLE users_new RENAME TO users;";
+    SUBCASE("valid rebuild and rerun") {
+        dir.write("002_rebuild.sql", rebuild);
+        const auto result = migration::run(db, dir.sql(), 2, rebuild_versions({2}));
+        CHECK(result.applied_count == 1);
+        CHECK(result.schema_version == 2);
+        CHECK(migration::run(db, dir.sql(), 2, rebuild_versions({2})).applied_count == 0);
+        const auto after = history(dir.db());
+        REQUIRE(after.size() == 2);
+        CHECK(after.front() == before.front());
+    }
+    SUBCASE("orphaned rows abort the rebuild") {
+        dir.write("002_rebuild.sql", rebuild + "DELETE FROM users;");
+        CHECK(migration_error([&] { migration::run(db, dir.sql(), 2, rebuild_versions({2})); }) ==
+              kMigration);
+        CHECK(history(dir.db()) == before);
+    }
+    CHECK_FALSE(db.in_transaction());
+    CHECK(db.foreign_keys_enabled());
+    CHECK(db.foreign_key_violations() == 0);
+    check_constraint([&] { collect(db, other, next_time); });
+    check_constraint([&] { draw(db, other, following_day, next_time); });
+    auto reader = Database::open(dir.db(), OpenMode::ExistingCheckOnly);
+    check_seed(reader);
+}
+
+TEST_CASE("0206 AC6 failed version insert rolls back DDL and data, then retry resumes (S§4.4)") {
+    TempDir dir;
+    auto db = initial_database(dir);
+    seed_player(db);
+    const auto before = history(dir.db());
+    REQUIRE(before.size() == 1);
+    dir.write("002_keep.sql", "CREATE TABLE kept(x INTEGER);");
+    dir.write("003_fail.sql", "CREATE TABLE rolled_back(x INTEGER); DELETE FROM users;");
+    dir.write("004_later.sql", "CREATE TABLE later(x INTEGER);");
+    db.exec("CREATE TEMP TRIGGER reject_version BEFORE INSERT ON schema_migrations"
+            " WHEN NEW.version = 3 BEGIN SELECT RAISE(ABORT, 'version unavailable'); END;");
+    CHECK(migration_error([&] { migration::run(db, dir.sql(), 4, fixed_clock()); }) == kMigration);
+    CHECK_FALSE(db.in_transaction());
+    const auto partial = history(dir.db());
+    REQUIRE(partial.size() == 2);
+    CHECK(partial.front() == before.front());
+    CHECK(partial.back().version == 2);
+    CHECK(table_exists(db, "kept"));
+    CHECK_FALSE(table_exists(db, "rolled_back"));
+    CHECK_FALSE(table_exists(db, "later"));
+    check_seed(db);
+
+    db.exec("DROP TRIGGER reject_version;");
+    const auto result = migration::run(db, dir.sql(), 4, fixed_clock());
+    CHECK(result.applied_count == 2);
+    CHECK(result.schema_version == 4);
+    CHECK(table_exists(db, "rolled_back"));
+    CHECK(table_exists(db, "later"));
+    CHECK(scalar(db, "SELECT count(*) FROM users") == 0);
+    const auto complete = history(dir.db());
+    REQUIRE(complete.size() == 4);
+    CHECK(complete[0] == partial[0]);
+    CHECK(complete[1] == partial[1]);
 }
