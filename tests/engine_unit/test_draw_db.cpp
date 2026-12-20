@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <filesystem>
+#include <fstream>
 #include <random>
 
 namespace {
@@ -330,6 +331,83 @@ TEST_CASE("0308 AC5: missing history releases the transaction without drawing ag
     }), DbError);
     CHECK_FALSE(db.in_transaction());
     CHECK(scalar(db, "SELECT total_changes()") == changes);
+}
+
+TEST_CASE("0309 AC1 AC2 AC3 AC5: validate before sampling, use one time and the pre-draw rate") {
+    using namespace std::chrono;
+    TempDatabase temp;
+    auto db = temp.migrate();
+    const auto config = temp.dir / "config";
+    const auto series = temp.dir / "cards" / "live";
+    fs::create_directory(config);
+    fs::create_directories(series);
+    fs::copy_file(fs::path(INUDOGE_ENGINE_SOURCE_DIR) / "../config/settings.json",
+                  config / "settings.json");
+    std::ofstream(config / "pool.json") << R"({"series":{"live":{"active":true}}})";
+    nlohmann::json cards = nlohmann::json::array();
+    for (const std::string rarity : {"N", "R", "SR", "SSR", "UR", "R"}) {
+        const auto id = std::to_string(cards.size() + 1);
+        cards.push_back({{"id", id}, {"name", "card" + id}, {"rarity", rarity},
+                         {"weight", id == "6" ? 3 : 1}, {"image_path", id + ".png"}});
+        std::ofstream(series / (id + ".png")) << "image";
+    }
+    std::ofstream(series / "cards.json") << nlohmann::json{{"series", "live"}, {"cards", cards}};
+    save(db, player, first, rare);
+    db.exec("UPDATE users SET total_draws = 49, non_ur_streak = 49");
+
+    int reads = 0;
+    auto now = sys_days{2026y/August/16} + 9h;
+    const GameClock clock = [&] {
+        ++reads;
+        CHECK(db.in_transaction());
+        return now;
+    };
+    // 200 misses at 200 bp. Ticket 4000 starts R. Ticket 1 selects the second R.
+    // On the next day 399 hits at 400 bp and skips the non-UR roll.
+    const std::vector<std::uint64_t> bounds{10000, 9800, 4, 10000, 1};
+    const std::vector<std::uint64_t> tickets{200, 4000, 1, 399, 0};
+    std::size_t calls = 0;
+    auto draw = [&] {
+        return actions::draw_for_player(db, temp.dir, player, clock, [&](std::uint64_t bound) {
+            CHECK(db.in_transaction());
+            CHECK(bound == bounds.at(calls));
+            return tickets.at(calls++);
+        });
+    };
+    fs::remove(series / "5.png");
+    CHECK_THROWS_WITH_AS(draw(), "CONFIG_ERROR", ContentError);
+    CHECK_FALSE(db.in_transaction());
+    CHECK(calls == 0);
+    std::ofstream(series / "5.png") << "image";
+
+    const auto miss = draw();
+    CHECK(reads == 2);
+    CHECK(calls == 3);
+    CHECK_FALSE(db.in_transaction());
+    CHECK(miss.at("card").at("id") == "6");
+    CHECK(miss.at("draw").at("ur_rate_bp") == 200);
+    CHECK(miss.at("draw").at("next_ur_rate_bp") == 400);
+    CHECK(miss.at("stats").at("non_ur_streak") == 50);
+    auto history = db.prepare("SELECT draw_day, drawn_at, non_ur_streak_before, ur_rate_bp "
+                              "FROM draw_history WHERE card_id = '6'");
+    REQUIRE(history.step());
+    CHECK(history.column_text(0) == second.draw_day);
+    CHECK(history.column_text(1) == second.event_at);
+    CHECK(history.column_int64(2) == 49);
+    CHECK(history.column_int64(3) == 200);
+    CHECK_FALSE(history.step());
+
+    CHECK(draw().at("today_card") == miss.at("card"));
+    CHECK(calls == 3);
+    now += days{1};
+    const auto hit = draw();
+    CHECK(reads == 4);
+    CHECK(calls == 5);
+    CHECK(hit.at("card").at("id") == "5");
+    CHECK(hit.at("draw").at("ur_rate_bp") == 400);
+    CHECK(hit.at("draw").at("next_ur_rate_bp") == 200);
+    CHECK(hit.at("stats").at("non_ur_streak") == 0);
+    CHECK(scalar(db, "SELECT ur_rate_bp FROM draw_history WHERE card_id = '5'") == 400);
 }
 
 }  // namespace
