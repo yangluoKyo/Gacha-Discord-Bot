@@ -16,6 +16,7 @@ add_library(inudoge_core STATIC
     src/normalize.cpp
     src/validator.cpp
     src/game_time.cpp
+    src/pool.cpp
     src/db.cpp
     src/sha256.cpp
     src/migration.cpp
