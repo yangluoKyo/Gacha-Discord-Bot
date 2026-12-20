@@ -349,6 +349,7 @@ SQL 迁移文件统一使用 UTF-8 编码和 LF 换行符（Line Feed）。仓�
 - 生产引擎必须只从 `MIGRATION_DIR` 读取迁移文件，禁止依赖当前工作目录、`./sql/` 或仓库路径。
 - 已发布的迁移文件禁止修改，结构变更必须新增更高版本的文件。
 - 已执行的版本禁止重复执行。
+- 需要重建表或删除表的迁移，第一行必须是重建标记 `-- inudoge:rebuild-tables`。该行必须单独成行，从文件第一个字节开始，到第一个 LF 结束，不得有其他字符。只有第一行与该标记完全相同的文件才视为重建迁移，按 §4.4 处理。标记属于文件内容，受 §4.3 的校验和保护，发布后不得增删。
 - 安装与更新必须先成功安装迁移文件，再调用 `migrate`，见《核心设计、日志与部署》§8.4、§8.6。
 
 <a id="sql-4-3"></a>
@@ -378,7 +379,7 @@ SQL 迁移文件统一使用 UTF-8 编码和 LF 换行符（Line Feed）。仓�
 
 `migration.cpp` 按版本编排下列步骤，通过 `db.cpp` 执行 SQL、管理事务（Transaction）及写入版本记录。每个版本必须在独立事务中执行，表结构变更与该版本的迁移记录必须同时提交。
 
-1. 仅对需要重建表的迁移，必须在事务外执行 `PRAGMA foreign_keys = OFF;`。
+1. 仅对带有 §4.2 重建标记的迁移，必须在事务外执行 `PRAGMA foreign_keys = OFF;`。
 2. 执行 `BEGIN`。
 3. 执行当前版本的 SQL。重建表时，依次创建新表、复制数据、删除旧表、将新表改回原名，并恢复相关索引、触发器与视图。
 4. 对重建表的迁移执行 `PRAGMA foreign_key_check;`，返回任何违规记录时必须按失败处理。
@@ -390,6 +391,8 @@ SQL 迁移文件统一使用 UTF-8 编码和 LF 换行符（Line Feed）。仓�
 INSERT INTO schema_migrations (version, applied_at, checksum)
 VALUES (:version, :applied_at, :checksum);
 ```
+
+- 未带重建标记的迁移在第 3 步删除表（`DROP TABLE`）时，必须按迁移执行失败处理，回滚该版本并返回 `MIGRATION_ERROR`。外键开启时，删除父表会按 §2.3、§2.4 的 `ON DELETE CASCADE` 级联清空子表，而 `PRAGMA foreign_key_check;` 已无记录可查，所以漏标会静默丢失玩家数据。
 
 > 在事务中切换 `foreign_keys` 不生效。先关闭、提交前检查、事务结束后恢复的顺序遵循 [SQLite 表重建说明](https://www.sqlite.org/lang_altertable.html#making_other_kinds_of_table_schema_changes) 和 [外键设置说明](https://www.sqlite.org/pragma.html#pragma_foreign_keys)。
 
@@ -861,7 +864,7 @@ MAX_CARD_IMAGE_BYTES = 20 * 1024 * 1024
 | 跨平台迁移文件 | 按 §4.2、§4.3 核对同一版本的编码、换行、文件字节和校验结果，测试改动只作用于临时副本 |
 | 迁移校验和格式 | 写入的 `checksum` 为文件原始字节的 SHA-256 小写十六进制，与 `sha256sum` 结果一致。尚未执行的文件带 BOM 或含 CR 时返回 `MIGRATION_ERROR` 且不执行任何新迁移，已执行版本只按校验和核对 |
 | 当前迁移中途失败 | 本版本的结构与版本记录一并回滚，先前已提交版本保留 |
-| 重建表成功或失败 | 事务外切换外键，提交前检查引用，结束后外键恢复开启 |
+| 重建表成功或失败 | 带重建标记的迁移在事务外切换外键，提交前检查引用，结束后外键恢复开启。未带标记的迁移删除表时返回 `MIGRATION_ERROR`，玩家数据与版本记录不变 |
 | 未建档查询 | `profile` 计数为零、`drew_today` 为 `false`，默认设置下 `current_ur_rate_bp` 为 `200`，`inventory` 为空，均不创建玩家 |
 | 同一玩家同日并发抽卡 | 正常锁等待范围内仅一次成功，另一请求取得当日卡片，历史只有一条 |
 | 跨游戏日抽到重复卡 | 背包行数和首次获得时间不变，历史与总次数各增加一次，保底按实际结果更新 |
