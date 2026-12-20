@@ -15,6 +15,7 @@ add_library(inudoge_core STATIC
     src/parser.cpp
     src/normalize.cpp
     src/validator.cpp
+    src/game_time.cpp
     src/db.cpp
     src/sha256.cpp
     src/migration.cpp
