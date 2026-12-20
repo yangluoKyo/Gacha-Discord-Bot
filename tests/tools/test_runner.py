@@ -40,6 +40,16 @@ class RunnerTest(unittest.TestCase):
         self.project = self.repo / "engine" / "CMakeLists.txt"
         self.project.write_text(_PROJECT, encoding="utf-8")
         self.runner = shutil.copy(_RUNNER, self.tests)
+        (self.repo / "bot").mkdir()
+        # Stub npm in the temporary project, including when WSL uses Windows npm.
+        if os.name == "nt":
+            npm = self.repo / "npm.cmd"
+            npm.write_text('@echo off\nif not "%*"=="test" exit /b 1\n'
+                           'if not exist fail echo bot_probe\nif exist fail exit /b 1\n')
+        else:
+            npm = self.repo / "npm"
+            npm.write_text('#!/bin/sh\n[ "$*" = test ] && [ ! -e fail ] && echo bot_probe\n')
+            npm.chmod(0o755)
 
     def run_suite(self, success=True):
         probe = self.tests / "tools" / "test_probe.py"
@@ -47,6 +57,8 @@ class RunnerTest(unittest.TestCase):
         return self.run_runner()
 
     def run_runner(self, env=None):
+        if env is None:
+            env = {**os.environ, "PATH": str(self.repo) + os.pathsep + os.environ["PATH"]}
         return subprocess.run(
             [sys.executable, "-B", self.runner],
             cwd=self.repo,
@@ -61,7 +73,14 @@ class RunnerTest(unittest.TestCase):
         result = self.run_suite()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("unit_probe", result.stdout)
+        self.assertIn("bot_probe", result.stdout)
         self.assertIn("test_integration_probe", result.stderr)
+        self.assertIn("test_local_probe", result.stderr)
+
+    def test_bot_failure(self):
+        (self.repo / "bot" / "fail").touch()
+        result = self.run_suite()
+        self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("test_local_probe", result.stderr)
 
     def test_missing_cmake(self):

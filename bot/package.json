@@ -1,0 +1,23 @@
+{
+  "name": "inudoge-bot",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.2.0"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "deploy-commands": "node deploy-commands.js",
+    "test": "node --test \"../tests/bot/*.test.mjs\"",
+    "lint": "cd .. && eslint --config bot/eslint.config.js bot tests/bot"
+  },
+  "dependencies": {
+    "discord.js": "^14.28.1",
+    "dotenv": "^17.4.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
+  }
+}
