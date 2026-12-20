@@ -2,8 +2,6 @@
 #include "content.h"
 
 #include <algorithm>
-#include <codecvt>
-#include <locale>
 
 namespace inudoge {
 namespace {
@@ -17,6 +15,7 @@ struct UnicodeEntry {
     char32_t decomposition[4];
 };
 
+// Committed table (D8): building the engine never runs Python.
 constexpr UnicodeEntry name_table[] = {
 #include "name_table.inc"
 };
@@ -26,11 +25,39 @@ const UnicodeEntry* lookup(char32_t code) {
     return it != std::end(name_table) && it->code == code ? it : nullptr;
 }
 
+// Strict UTF-8 decoding: no overlong forms, surrogates or values above U+10FFFF.
+std::u32string decode_utf8(const std::string& text) {
+    std::u32string result;
+    for (std::size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        const int extra = lead < 0x80 ? 0 : (lead & 0xE0) == 0xC0 ? 1
+                        : (lead & 0xF0) == 0xE0 ? 2 : (lead & 0xF8) == 0xF0 ? 3 : -1;
+        if (extra < 0 || text.size() - i <= static_cast<std::size_t>(extra)) {
+            throw ContentError("CONFIG_ERROR");
+        }
+        char32_t code = extra == 0 ? lead : lead & (0x3F >> extra);
+        for (int k = 1; k <= extra; ++k) {
+            const auto next = static_cast<unsigned char>(text[i + static_cast<std::size_t>(k)]);
+            if ((next & 0xC0) != 0x80) {
+                throw ContentError("CONFIG_ERROR");
+            }
+            code = (code << 6) | (next & 0x3F);
+        }
+        constexpr char32_t minimum[] = {0, 0x80, 0x800, 0x10000};
+        if (code < minimum[extra] || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) {
+            throw ContentError("CONFIG_ERROR");
+        }
+        result.push_back(code);
+        i += static_cast<std::size_t>(extra) + 1;
+    }
+    return result;
+}
+
 // NFC equality is equivalent to NFD equality. Decompose, then stably order marks
 // between starters, including marks that crossed a character boundary.
 std::u32string name_key(const std::string& name) {
     std::u32string key;
-    for (char32_t c : std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t>{}.from_bytes(name)) {
+    for (char32_t c : decode_utf8(name)) {
         if (const auto* entry = lookup(c)) {
             for (char32_t part : entry->decomposition) {
                 if (!part) break;
