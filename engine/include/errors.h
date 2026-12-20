@@ -19,6 +19,7 @@ inline nlohmann::json failure(std::string_view code) {
         {"INVALID_ARGUMENT", "Invalid request argument."},
         {"CONFIG_ERROR", "Invalid configuration."},
         {"ALREADY_DREW_TODAY", "User already used today's draw."},
+        {"PAGE_OUT_OF_RANGE", "Inventory page out of range."},
         {"POOL_INVALID", "Invalid card pool."},
         {"POOL_EMPTY", "No enabled cards."},
         {"CARD_NOT_FOUND", "Card not found."},

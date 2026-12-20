@@ -1,4 +1,5 @@
 #include "actions.h"
+#include "card_json.h"
 #include "card_repository.h"
 #include "draw_attempt.h"
 #include "errors.h"
@@ -7,29 +8,11 @@
 #include "probability.h"
 #include "rng.h"
 
-#include <array>
-
 #ifdef INUDOGE_DRAW_TEST
 #include "draw_fixture.h"
 #endif
 
 namespace inudoge::actions {
-namespace {
-
-nlohmann::json card_json(const Card& card) {
-    static constexpr std::array rarities{"N", "R", "SR", "SSR", "UR"};
-    nlohmann::json result = {
-        {"id", card.id}, {"name", card.name}, {"series", card.series},
-        {"rarity", rarities.at(static_cast<std::size_t>(card.rarity))},
-        {"image_path", card.image_path.string()},
-    };
-    if (card.display_name) {
-        result["display_name"] = *card.display_name;
-    }
-    return result;
-}
-
-}  // namespace
 
 DrawAttempt::DrawAttempt(db::Database& connection, std::string_view user_id, int reset_hour,
                          const GameClock& clock)
