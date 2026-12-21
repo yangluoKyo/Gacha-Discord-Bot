@@ -17,6 +17,7 @@ source "$repo_root/deploy/lib/engine.sh" || exit 1
 
 # Shared with inudoge.service ConditionPathExists (TASK-0612).
 READY_MARKER=$STATE_DIR/content-ready
+INITIAL_PROOF=$STATE_DIR/initial-content.sha256
 UNITS=(inudoge.service inudoge-backup.service inudoge-backup.timer
        inudoge-notify@.service inudoge-check.service inudoge-check.timer)
 TIMERS=(inudoge-backup.timer inudoge-check.timer)
@@ -30,6 +31,7 @@ release_tool() {
     python3 -I - "$@" <<'PY'
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -103,6 +105,8 @@ def verify(target, uid, installed=True):
         "deploy/lib": LIBS,
         "systemd": UNITS,
     }
+    if installed:
+        expected[""].add("REVISION")
     for directory, names in expected.items():
         if {entry.name for entry in (target / directory).iterdir()} != names:
             raise Invalid(directory or ".")
@@ -113,11 +117,16 @@ def verify(target, uid, installed=True):
                 + [PurePosixPath("deploy/lib", name) for name in LIBS]
                 + [PurePosixPath("systemd", name) for name in UNITS]
                 + [PurePosixPath("sql", entry.name) for entry in sql] + sorted(EXECUTABLES))
+    if installed:
+        required.append(PurePosixPath("REVISION"))
     for path in required:
         mode = os.lstat(target / path).st_mode
         wanted = 0o755 if path in EXECUTABLES else 0o644
         if not stat.S_ISREG(mode) or stat.S_IMODE(mode) != wanted:
             raise Invalid(str(path))
+    if installed and not re.fullmatch(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?\n",
+                                      (target / "REVISION").read_bytes()):
+        raise Invalid("REVISION")
     if installed and not (target / "bot/node_modules").is_dir():
         raise Invalid("bot/node_modules")
     modules = target / "bot/node_modules"
@@ -156,7 +165,18 @@ def registry(path):
     ranges = load(path)
     if not isinstance(ranges, dict) or not ranges:
         raise Invalid("card_ranges.json has no confirmed series (D5)")
-    return ranges
+    bounds = {}
+    for name, entry in ranges.items():
+        if not re.fullmatch(r"[a-z0-9_-]{1,32}", name) or not isinstance(entry, dict):
+            raise Invalid("invalid series range")
+        start, count = entry.get("start_id"), entry.get("reserved_count")
+        if type(start) is not int or type(count) is not int or min(start, count) <= 0:
+            raise Invalid("invalid series range")
+        bounds[name] = start, start + count
+    ordered = sorted(bounds.values())
+    if any(a[1] > b[0] for a, b in zip(ordered, ordered[1:])):
+        raise Invalid("overlapping series ranges")
+    return bounds
 
 
 def content_check(data, registry_path):
@@ -174,12 +194,21 @@ def content_check(data, registry_path):
             continue
         if not stat.S_ISDIR(os.lstat(entry).st_mode):
             raise Invalid(entry.name)
-        load(entry / "cards.json")
+        manifest = load(entry / "cards.json")
+        if entry.name not in ranges:
+            raise Invalid("series without a registered range")
+        if (not isinstance(manifest, dict) or manifest.get("series") != entry.name
+                or not isinstance(manifest.get("cards"), list)):
+            raise Invalid(f"{entry.name}/cards.json")
+        start, end = ranges[entry.name]
+        for card in manifest["cards"]:
+            number = card.get("id") if isinstance(card, dict) else None
+            if (not isinstance(number, str) or not re.fullmatch(r"[1-9][0-9]*", number)
+                    or not start <= int(number) < end):
+                raise Invalid(f"card outside registered range: {entry.name}")
         found.add(entry.name)
     if set(series) != found:
         raise Invalid("issued series record does not match manifests")
-    if not found <= ranges.keys():
-        raise Invalid("series without a registered range")
     pool = load(Path(data, "config/pool.json"))
     entries = pool.get("series") if isinstance(pool, dict) else None
     if (not isinstance(entries, dict) or not entries or not entries.keys() <= found
@@ -195,17 +224,30 @@ def classify(state, has_source, discard, db):
     state = Path(state)
     exists = os.path.lexists
     content = state / "backups/content"
-    archives = content.is_dir() and any(entry.name.startswith("inudoge-content-")
-                                        for entry in content.iterdir())
+    archives = content.is_dir() and any(content.iterdir())
+    ready = state / "content-ready"
+    proof = state / "initial-content.sha256"
+    history = any(exists(state / name) for name in
+                  ("data.prev", "staging/data.base", "staging/data.failed", "backups/updates"))
+    snapshots = state / "backups/db"
+    if snapshots.is_dir():
+        # A retry after migrate may already have backed up the empty database.
+        history |= any(db != "empty" or not (snapshots / (p.name + ".extra")).is_file()
+                       for p in snapshots.glob("inudoge-db-*.sqlite.gz"))
+    if exists(state / "update-in-progress"):
+        raise Invalid("unfinished program update")
     if exists(state / "data"):
         if has_source or discard:
             raise Invalid("data/ exists; content is kept and no source may be used")
-        if exists(state / "content-ready"):
+        if not (state / "data").is_dir() or (state / "data").is_symlink():
+            raise Invalid("production data directory is not safe")
+        if ready.is_file() and not ready.is_symlink():
             return "keep"
-        if archives:
+        if archives or history or db != "empty" or not proof.is_file() or proof.is_symlink():
             raise Invalid("content not committed or blocked; finish publication or restore first")
         return "verify"
-    if archives or exists(state / "data.prev"):
+    if archives or history or exists(ready) or (exists(proof) and
+            (not discard or not proof.is_file() or proof.is_symlink())):
         raise Invalid("production content missing; restore the newest verified version")
     if db != "none" and db != "empty":
         raise Invalid("database holds player records; history unclear")
@@ -264,15 +306,32 @@ admin_account() {
         ADMIN_GROUP=$(id -gn -- "$ADMIN") && [[ -n $ADMIN_HOME && -n $ADMIN_GROUP ]]
 }
 
-# Step 1. System packages are installed by the administrator; this only checks.
+# Step 1. Use only the configured system repositories. The administrator
+# provisions Node 24 when the distribution does not provide that major.
 check_system() {
-    local cmd missing=()
+    local cmd package missing=()
+    for package in git cmake build-essential python3 sqlite3 libsqlite3-dev util-linux \
+                   gzip tar curl systemd-timesyncd; do
+        [[ $(dpkg-query -W -f='${Status}' "$package" 2>/dev/null) == 'install ok installed' ]] ||
+            missing+=("$package")
+    done
+    [[ -x /usr/bin/node ]] || missing+=(nodejs)
+    if (( ${#missing[@]} )); then
+        apt-get update && apt-get install -y --no-remove -- "${missing[@]}" ||
+            { fail 'system dependency installation failed'; return 1; }
+    fi
+    if ! command -v npm >/dev/null; then
+        apt-get update && apt-get install -y --no-remove -- npm ||
+            { fail 'npm installation failed'; return 1; }
+    fi
     for cmd in git cmake c++ python3 sqlite3 npm flock runuser systemctl systemd-run \
                timedatectl useradd getent install tar gzip sha256sum curl; do
-        command -v "$cmd" >/dev/null || missing+=("$cmd")
+        command -v "$cmd" >/dev/null || { fail "missing dependency: $cmd"; return 1; }
     done
-    [[ -x /usr/bin/node ]] || missing+=(/usr/bin/node)
-    (( ${#missing[@]} == 0 )) || { fail "missing dependencies: ${missing[*]}"; return 1; }
+    /usr/bin/node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a===24 && b>=2 ? 0 : 1)' &&
+        python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
+        { fail 'Node ^24.2.0 and Python 3.11+ required'; return 1; }
+    timedatectl set-ntp true || { fail 'cannot enable network time'; return 1; }
     systemctl enable --now systemd-time-wait-sync.service ||
         { fail 'cannot enable systemd-time-wait-sync.service'; return 1; }
     [[ $(timedatectl show -p NTPSynchronized --value) == yes ]] ||
@@ -281,7 +340,7 @@ check_system() {
 
 # Step 2. C§8.1: a dedicated, unprivileged account without a login shell or sudo.
 ensure_runtime_user() {
-    local groups shell
+    local groups shell policy status
     id -u inudoge >/dev/null 2>&1 ||
         useradd --system --user-group --home-dir /nonexistent --no-create-home \
             --shell /usr/sbin/nologin inudoge || { fail 'cannot create inudoge'; return 1; }
@@ -289,7 +348,9 @@ ensure_runtime_user() {
         (( $(id -u inudoge) != 0 )) && [[ $(id -u inudoge) != "$(id -u -- "$ADMIN")" ]] &&
         [[ $groups != *' sudo '* && $groups != *' wheel '* && $groups != *' admin '* ]] &&
         [[ $shell == */nologin || $shell == */false ]] &&
-        ! sudo -n -l -U inudoge 2>/dev/null | grep -q 'may run' ||
+        { policy=$(LC_ALL=C sudo -n -l -U inudoge 2>&1); status=$?
+          [[ $status == 1 && $policy == "User inudoge is not allowed to run sudo on "* &&
+             $policy != *$'\n'* ]]; } ||
         { fail 'inudoge must be an unprivileged account without sudo or a shell'; return 1; }
 }
 
@@ -323,13 +384,17 @@ build_and_test() {
     as_admin /bin/bash -c 'cd -- "$1" &&
         cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release &&
         cmake --build engine/build -j &&
+        (cd bot && npm ci) &&
         python3 tests/run_all.py' bash "$repo_root"
 }
 
 # Step 3 and C§8.6 step 3: assemble a complete version into a new directory.
 # Only tracked files are copied, so local data, credentials and dev packages stay out.
 assemble_release() {
-    local target=$1 listing status=1
+    local target=$1 listing revision changes status=1
+    revision=$(as_admin git -C "$repo_root" rev-parse HEAD) &&
+        changes=$(as_admin git -C "$repo_root" status --porcelain --untracked-files=no) &&
+        [[ -z $changes && $revision =~ ^[0-9a-f]{40,64}$ ]] || return 1
     listing=$(mktemp) || return 1
     if as_admin git -C "$repo_root" ls-files -z -- bot engine/sql deploy/systemd deploy/lib \
             deploy/backup.sh deploy/notify.sh deploy/check.sh >"$listing" &&
@@ -337,6 +402,7 @@ assemble_release() {
             "$listing" &&
         (CDPATH='' cd -- "$target/bot" && npm ci --omit=dev) &&
         chown -R -h root:root -- "$target" && chmod -R go-w -- "$target" &&
+        printf '%s\n' "$revision" >"$target/REVISION" && chmod 0644 "$target/REVISION" &&
         release_tool verify "$target" 0; then
         status=0
     fi
@@ -411,13 +477,19 @@ register_commands() {
 install_locked() {
     local source=$1 discard=$2 mode db name fresh_db=0
     stage='content state'
-    if [[ ! -e $DATA_DIR && ! -L $DATA_DIR ]]; then
+    if [[ ! -f $READY_MARKER || ! -d $DATA_DIR ]]; then
         db=$(database_state) || { fail 'cannot verify existing database'; return "$INSTALL_FAILED"; }
     else
         db=unknown
     fi
     mode=$(release_tool classify "$STATE_DIR" "$([[ -n $source ]] && echo 1 || echo 0)" \
         "$discard" "$db") || { fail 'content state does not allow this install'; return "$INSTALL_FAILED"; }
+    if [[ $mode == verify ]]; then
+        local fingerprint
+        fingerprint=$(content_fingerprint "$DATA_DIR") &&
+            printf '%s\n' "$fingerprint" | cmp -s - "$INITIAL_PROOF" ||
+            { fail 'original content cannot be confirmed'; return "$INSTALL_FAILED"; }
+    fi
     # D5 must be confirmed before formal content is prepared or verified.
     if [[ $mode != keep ]]; then
         release_tool registry "$repo_root/tools/card_ranges.json" ||
@@ -462,7 +534,8 @@ install_locked() {
             prepare_staging "$source" ||
                 { fail 'staging content checks failed; staging/data kept'; return "$INSTALL_FAILED"; }
             stage='switch content'
-            mv -T -- "$STAGING_DIR/data" "$DATA_DIR" ||
+            content_fingerprint "$STAGING_DIR/data" >"$INITIAL_PROOF" &&
+                mv -T -- "$STAGING_DIR/data" "$DATA_DIR" ||
                 { fail 'cannot move staging/data to data'; return "$INSTALL_FAILED"; } ;;
         verify)
             # Step 7 already happened in an earlier run: check the original mapping.
@@ -484,6 +557,7 @@ install_locked() {
         stage='archive content'
         name=$("$APP_DIR/deploy/backup.sh" content) && touch -- "$READY_MARKER" ||
             { fail 'first content version failed; service kept blocked'; return "$INSTALL_FAILED"; }
+        rm -f -- "$INITIAL_PROOF" || { fail 'cannot retire initial content proof'; return "$INSTALL_FAILED"; }
         printf 'inudoge: first content version %s\n' "$name" >&2
     fi
 
@@ -525,6 +599,7 @@ main() {
         { ops_error 'content source must be readable by the administrator'; return 2; }
 
     stage='check system'
+    lock_assembly || { fail 'program assembly busy'; return 1; }
     check_system || return 1
     stage='accounts and directories'
     ensure_runtime_user && prepare_state_dirs && check_env_files || return 1

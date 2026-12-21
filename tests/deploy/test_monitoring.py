@@ -1,6 +1,12 @@
 """Local static checks and independent dry runs. Never execute deploy scripts."""
 
 import ast
+import io
+import os
+import sys
+from contextlib import redirect_stdout
+from types import SimpleNamespace
+from unittest.mock import patch
 import gzip
 import hashlib
 import json
@@ -16,6 +22,10 @@ DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 UNITS = DEPLOY / "systemd"
 NOTIFY = (DEPLOY / "notify.sh").read_text(encoding="utf-8")
 CHECK = (DEPLOY / "check.sh").read_text(encoding="utf-8")
+
+
+def embedded(script):
+    return script.split("<<'PY'\n")[1].split("\nPY\n")[0]
 
 
 class MonitoringTest(unittest.TestCase):
@@ -115,19 +125,39 @@ class MonitoringTest(unittest.TestCase):
                      "sys.exit(1)", "then", "ops_error 'notification delivery failed' 2>&1 | "
                      "systemd-cat -t inudoge-notify", "exit 0")
         self.assertNotIn("$", NOTIFY.split("\nthen\n")[1])
-        # Independent confirmation cases. No HTTP requests, even to a test endpoint.
+        # Execute the real delivery decision. No credential file or network.
         for rc, status, body, expected in (
             (0, 200, '{"id":"123"}', True), (28, 200, '{"id":"123"}', False),
             (0, 204, "", False), (0, 500, '{"id":"123"}', False),
             (0, 200, "bad", False), (0, 200, '{}', False), (0, 200, '{"id":0}', False),
         ):
-            try:
-                message_id = json.loads(body)["id"]
-                confirmed = rc == 0 and status == 200 and isinstance(message_id, str) and (
-                    message_id.isascii() and message_id.isdecimal() and int(message_id) > 0)
-            except (KeyError, ValueError):
-                confirmed = False
-            self.assertEqual(confirmed, expected)
+            reply = SimpleNamespace(returncode=rc, stdout=f"{body}\n{status}".encode())
+            url = "https://example.invalid/mock-only"
+            with patch.object(sys, "argv", ["-", "title", "summary"]), \
+                    patch.object(subprocess, "run", return_value=reply) as send, \
+                    patch.object(os, "open", side_effect=AssertionError):
+                # Replace only the credential loader, never the JSON/curl decision.
+                code = embedded(NOTIFY)
+                code = code[:code.index("def webhook")] + code[code.index("_, title"):]
+                try:
+                    exec(code, {"webhook": lambda: url})
+                    delivered = True
+                except (SystemExit, ValueError):
+                    delivered = False
+                self.assertEqual(delivered, expected)
+                self.assertNotIn(url, str(send.call_args.args))
+                self.assertIn(url.encode(), send.call_args.kwargs["input"])
+
+    def check(self, free, total, seconds=0, health="ok"):
+        monitor = self.root / "monitor"
+        monitor.mkdir(exist_ok=True)
+        fs = SimpleNamespace(f_bavail=free, f_blocks=total, f_frsize=1)
+        start = datetime(2026, 12, 17, 9, tzinfo=timezone.utc).timestamp()
+        args = ["-", health, str(self.root), str(self.root / "db"), str(monitor)]
+        with patch.object(sys, "argv", args), patch("os.statvfs", return_value=fs), \
+                patch("time.time", return_value=start + seconds), redirect_stdout(io.StringIO()) as out:
+            exec(embedded(CHECK), {})
+        return out.getvalue().strip(), json.loads((monitor / "checks.json").read_text())
 
     def test_disk_thresholds(self):
         self.ordered(CHECK, "os.statvfs(path)", "available = fs.f_bavail * fs.f_frsize",
@@ -137,11 +167,11 @@ class MonitoringTest(unittest.TestCase):
         for free, total, low in ((gib, 10*gib, False), (2*gib, 20*gib, False),
                                  (2*gib-1, 20*gib, True), (gib-1, 5*gib, True),
                                  (gib-1, 20*gib, True), (gib+1, 5*gib, False)):
-            self.assertEqual(free * 10 < total or free < 1024**3, low)
+            self.assertEqual(self.check(free, total)[1]["磁盘空间"], low)
 
     def test_backup_selection(self):
         self.ordered(CHECK, '".sha256"', "is_symlink()", "checksum.is_file()",
-                     "filename != path.name", 'hashlib.file_digest(stream, "sha256")',
+                     'hashlib.file_digest(stream, "sha256")', "checksum.read_bytes()",
                      "gzip.open", r"SQLite format 3\0", "while stream.read",
                      'directory.glob("inudoge-db-*.sqlite.gz")', "reverse=True",
                      "inudoge-db-%Y%m%dT%H%M%SZ.sqlite.gz", "timezone.utc",
@@ -159,48 +189,33 @@ class MonitoringTest(unittest.TestCase):
         (self.root / "content").mkdir()
         (self.root / "content/inudoge-content-20261218T090000Z.tar.gz").touch()
         (db / "inudoge-db-20261218T090000Z.sqlite.gz").touch()
-        start = datetime(2026, 12, 17, 9, tzinfo=timezone.utc)
-
-        def overdue(seconds):
-            for sidecar in db.glob("inudoge-db-*.sqlite.gz.sha256"):
-                archive = sidecar.with_suffix("")
-                expected = hashlib.sha256(archive.read_bytes()).hexdigest()
-                if sidecar.read_text().split() != [expected, archive.name]:
-                    continue
-                self.assertTrue(gzip.decompress(archive.read_bytes()).startswith(b"SQLite format 3\0"))
-                stamp = datetime.strptime(archive.name, "inudoge-db-%Y%m%dT%H%M%SZ.sqlite.gz")
-                age = seconds + (start - stamp.replace(tzinfo=timezone.utc)).total_seconds()
-                if 0 <= age <= 36 * 3600:
-                    return False
-            return True
-
         for age in (-1, 0, 129599, 129600, 129601):
-            self.assertEqual(overdue(age), age in (-1, 129601))
+            self.assertEqual(self.check(2**31, 2**32, age)[1]["数据库备份时效"],
+                             age in (-1, 129601))
+        checksum.write_text(f"{digest}\n{snapshot.name}\n")
+        self.assertTrue(self.check(2**31, 2**32, 60)[1]["数据库备份时效"])
+        checksum.write_text(f"{digest}  {snapshot.name}\n")
         snapshot.write_bytes(b"damaged")
-        self.assertTrue(overdue(60))
+        self.assertTrue(self.check(2**31, 2**32, 60)[1]["数据库备份时效"])
 
     def test_state_changes(self):
         self.ordered(CHECK, 'Path(monitor) / "checks.json"', "json.loads(state.read_text",
                      "except FileNotFoundError:", "previous = {}", "'异常' if failed else '恢复正常'",
                      "for item, failed in current.items() if previous.get(item, False) != failed",
                      "if previous != current:", "dir=monitor", "json.dump(current, tmp)",
-                     "os.fsync", "os.replace(tmp.name, state)", 'print("\\n".join(changes))',
+                     "os.fsync", "os.replace(tmp.name, state)", r'print("\n".join(changes))',
                      'if [[ -n $changes ]]', '"$deploy_dir/notify.sh"', '"$changes" || :')
-        state = self.root / "checks.json"
-        for current, expected in (
-            ([True, False, False], {0: True}),
-            ([True, False, False], {}),
-            ([True, True, True], {1: True, 2: True}),
-            ([False, True, False], {0: False, 2: False}),
-            ([False, False, False], {1: False}),
-            ([False, False, False], {}),
+        # Re-execute the production code for each tick with only the state file shared.
+        gib = 2**30
+        for health, free, expected in (
+            ("ok", gib, "数据库备份时效 异常"),
+            ("ok", gib, ""),
+            ("failed", gib - 1, "引擎健康 异常\n磁盘空间 异常"),
+            ("ok", gib - 1, "引擎健康 恢复正常"),
+            ("ok", gib, "磁盘空间 恢复正常"),
+            ("ok", gib, ""),
         ):
-            previous = json.loads(state.read_text()) if state.exists() else [False] * 3
-            changes = {i: flag for i, flag in enumerate(current) if previous[i] != flag}
-            self.assertEqual(changes, expected)
-            tmp = self.root / "new"
-            tmp.write_text(json.dumps(current))
-            tmp.replace(state)  # persists regardless of notification delivery
+            self.assertEqual(self.check(free, 5 * gib, health=health)[0], expected)
 
 
 if __name__ == "__main__":

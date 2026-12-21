@@ -21,13 +21,17 @@ const inventory = {
 
 // Exercise the default listener and real runner. Only the Discord client and
 // spawn boundary are simulated, including the runner's named ESM import.
-async function setup(t) {
+async function setup(t, production = false) {
   const dir = await mkdtemp(join(tmpdir(), 'inudoge-interaction-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = {
     GUILD_ID: guildId, DISCORD_TOKEN: 'mock-token', ENGINE_BIN: join(dir, 'engine'),
     DATA_DIR: dir, DB_PATH: join(dir, 'test.db'), MIGRATION_DIR: join(dir, 'sql'),
   };
+  if (production) {
+    env.NODE_ENV = 'production';
+    env.DATA_DIR = join(dir, 'data');
+  }
   const logs = [];
   t.mock.method(console, 'log', line => logs.push(JSON.parse(line)));
   const jobs = [];
@@ -70,7 +74,7 @@ async function setup(t) {
     first_obtained_at: '2026-08-10T15:24:11Z', image_path: join(dir, 'image.jpg'),
   };
   await writeFile(card.image_path, 'image');
-  return { receive: await start(), start, jobs, logs, card };
+  return { receive: await start(), start, jobs, logs, card, dir };
 }
 
 function interaction(commandName, subcommand, overrides = {}) {
@@ -115,6 +119,23 @@ async function exchange({ receive, jobs }, input, request, result, method = 'edi
   assert.ok(!('flags' in message) && !('ephemeral' in message));
   return message;
 }
+
+test('update and rollback block concurrent draws across restart until final health', async t => {
+  const bot = await setup(t, true);
+  const marker = join(bot.dir, 'update-in-progress');
+  await writeFile(marker, '');
+  for (const receive of [bot.receive, await bot.start()]) {
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      const input = interaction('draw');
+      await receive(input);
+      assert.deepEqual(input.calls, [['deferReply'], ['editReply', { content: '系统正在维护，请稍后再试。' }]]);
+    }));
+    assert.equal(bot.jobs.length, 0);
+  }
+  await rm(marker);
+  await exchange(bot, interaction('draw'), { action: 'draw', user_id: owner },
+    { ok: false, error_code: 'DB_ERROR', message: 'mock' });
+});
 
 test('AC1 only player commands and buttons in the configured guild reach handlers', async t => {
   const { receive, jobs, logs } = await setup(t);

@@ -14,6 +14,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -33,12 +34,12 @@ def valid_snapshot(path):
     if (path.is_symlink() or checksum.is_symlink()
             or not path.is_file() or not checksum.is_file()):
         return False
-    digest, filename = checksum.read_text(encoding="ascii").split()
-    if filename != path.name:
+    if not re.fullmatch(r"inudoge-db-[0-9]{8}T[0-9]{6}Z\.sqlite\.gz", path.name):
         return False
     with path.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-            return False
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if checksum.read_bytes() != f"{digest}  {path.name}\n".encode():
+        return False
     # Read through the gzip trailer without opening SQLite as root.
     with gzip.open(path, "rb") as stream:
         if stream.read(16) != b"SQLite format 3\0":

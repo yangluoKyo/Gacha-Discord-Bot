@@ -2,6 +2,12 @@
 
 import ast
 import hashlib
+import json
+import sys
+from types import SimpleNamespace
+from unittest.mock import patch
+from contextlib import redirect_stdout
+from io import StringIO
 import os
 import re
 import subprocess
@@ -118,6 +124,83 @@ class OperationsTest(unittest.TestCase):
                      'if ok or status not in', 'failures[0][1] != code', 'raise SystemExit',
                      'if not ok:', 'raise SystemExit', 'type(count) is not int',
                      'not 0 <= count <= version', 'return summary')
+
+    def test_real_protocol_decision(self):
+        code = ENGINE.split("<<'PY'\n")[1].split("\nPY\n")[0]
+
+        def run(action, raw, status=0):
+            response = SimpleNamespace(returncode=status, stdout=raw)
+            with patch.object(subprocess, "run", return_value=response) as proc, \
+                    patch.object(sys, "argv", ["-", action, "fake-engine"]), \
+                    redirect_stdout(StringIO()) as out:
+                exec(code, {})
+                self.assertEqual(json.loads(proc.call_args.kwargs["input"]),
+                                 {"protocol_version": 1, "action": action})
+                return json.loads(out.getvalue())
+
+        checks = dict.fromkeys(("database", "schema", "migration_dir", "settings",
+                                "pool", "cards", "card_refs", "active_pool"), "ok")
+        health = dict(action="health", protocol_version=1, ok=True, schema_version=1,
+                      checks=checks)
+        raw = json.dumps(health).encode()
+        self.assertEqual(run("health", raw), {"schema_version": 1})
+        for status, message in ((124, "timeout"), (2, "process failed")):
+            with self.assertRaisesRegex(SystemExit, message):
+                run("health", raw, status)
+        for bad in (raw + raw, raw[:-1], b"[]", b"\\xff",
+                    raw.replace(b'"ok": true', b'"ok": true, "ok": true'),
+                    json.dumps(dict(health, protocol_version=True)).encode(),
+                    json.dumps(dict(health, action="draw")).encode(),
+                    json.dumps(dict(health, checks={})).encode(),
+                    json.dumps(dict(health, checks=dict(checks, schema="skipped"))).encode()):
+            with self.assertRaisesRegex(SystemExit, "invalid response"):
+                run("health", bad)
+        failure = dict(health, ok=False, error_code="DB_ERROR", message="never logged",
+                       checks=dict(checks, database="DB_ERROR", card_refs="skipped",
+                                   pool="POOL_INVALID"))
+        with self.assertRaisesRegex(SystemExit, "database=DB_ERROR, pool=POOL_INVALID$"):
+            run("health", json.dumps(failure).encode())
+        with self.assertRaisesRegex(SystemExit, "invalid response"):
+            run("health", json.dumps(dict(failure, error_code="POOL_INVALID")).encode())
+        migration = dict(action="migrate", ok=True, protocol_version=1, schema_version=1)
+        for count in (-1, True, 2, None):
+            with self.assertRaisesRegex(SystemExit, "invalid response"):
+                run("migrate", json.dumps(dict(migration, applied_count=count)).encode())
+        self.assertEqual(run("migrate", json.dumps(dict(migration, applied_count=1)).encode())
+                         ["applied_count"], 1)
+
+    def test_real_lock_callbacks(self):
+        script = r"""
+set -eu
+source "$1"
+OPS_LOCK=$PWD/ops PUBLICATION_LOCK=$PWD/pub ASSEMBLY_LOCK=$PWD/build
+lock_assembly
+( exec 7>&-; lock_assembly ) && exit 21
+nested(){
+    require_operations_lock
+    with_operations_lock backup require_operations_lock
+    with_operations_lock restore require_operations_lock
+    require_operations_lock
+    with_operations_lock check false && exit 22 || [[ $? == 75 ]]
+    ( exec 9>&-; require_operations_lock ) && exit 23
+    return 0
+}
+session(){
+    with_operations_lock publish nested
+    flock -n "$OPS_LOCK" true
+    with_publication_lock true && exit 24
+    with_operations_lock publish require_operations_lock
+    ( exec 8>&-; with_operations_lock publish true ) && exit 25
+    return 0
+}
+with_publication_lock session
+with_operations_lock timer require_operations_lock
+with_operations_lock check require_operations_lock
+"""
+        result = subprocess.run(["bash", "-c", script, "bash", str(DEPLOY / "lib/lock.sh")],
+                                cwd=self.root, env={"PATH": "/usr/bin:/bin"},
+                                capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_lock_modes_and_lifetime(self):
         self.ordered(LOCK, "OPS_LOCK=/run/lock/inudoge.lock",

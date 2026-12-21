@@ -29,47 +29,18 @@ backup=
 restored=0
 interrupted=0
 
-# update_tool deployed RECORD_DIR | migration BEFORE AFTER SUMMARY
+# update_tool migration BEFORE AFTER SUMMARY
 update_tool() {
     python3 -I - "$@" <<'PY'
 import json
 import re
 import sys
-from pathlib import Path
 
-RECORD = re.compile(r"update-\d{8}T\d{6}Z\.log")
 COUNT = re.compile(r"0|[1-9][0-9]*")
 
 
 class Invalid(ValueError):
     pass
-
-
-def fields(path):
-    values = {}
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        key, sep, value = line.partition("=")
-        if not sep or not key:
-            raise Invalid(path.name)
-        values[key] = value  # The last value of a key wins.
-    return values
-
-
-def deployed(directory):
-    """The commit running now, as far as the newest update record shows."""
-    directory = Path(directory)
-    if not directory.exists():
-        return "unrecorded"
-    records = sorted(path for path in directory.iterdir() if RECORD.fullmatch(path.name))
-    if not records:
-        return "unrecorded"
-    values = fields(records[-1])
-    result = values.get("result")
-    if result == "updated":
-        return values.get("commit") or "unknown"
-    if result in ("rolled-back", "aborted"):
-        return values.get("deployed") or "unknown"
-    return "unknown"  # Held, interrupted or unreadable.
 
 
 def migration(before, after, summary):
@@ -95,9 +66,7 @@ def migration(before, after, summary):
 
 try:
     command, *args = sys.argv[1:]
-    if command == "deployed":
-        print(deployed(*args))
-    elif command == "migration":
+    if command == "migration":
         print(migration(*args))
     else:
         raise Invalid(command)
@@ -108,7 +77,13 @@ PY
 }
 
 record() {
-    [[ -z $RECORD ]] || printf '%s\n' "$@" >>"$RECORD" || :
+    [[ -n $RECORD ]] && printf '%s\n' "$@" >>"$RECORD" && sync -d "$RECORD"
+}
+
+finish_update() {
+    # Once draws resume, no signal may cause another snapshot restore.
+    trap '' INT TERM HUP
+    record "$@" && rm -- "$UPDATE_MARKER"
 }
 
 service_state() {
@@ -164,17 +139,17 @@ set_aside_failed() {
 rollback() {
     local reason=$1 object=program result
     trap '' INT TERM HUP
-    fail "$reason" || :
-    record "failed_stage=$stage"
-    stage='rollback'
-
-    # Step 1. Stop, then check versions, switch progress and migration state.
-    systemctl stop inudoge.service
-    if systemctl is-active --quiet inudoge.service; then
+    # Stop before notification I/O. Never switch if the stop cannot be confirmed.
+    if ! systemctl stop inudoge.service || systemctl is-active --quiet inudoge.service; then
+        fail "$reason" || :
         hold 'service did not stop; nothing rolled back'
         return
     fi
-    record "rollback_switched=$switched" "rollback_migration=$migration"
+    fail "$reason" || :
+    record "failed_stage=$stage" || { hold 'cannot record failure'; return; }
+    stage='rollback'
+    record "rollback_switched=$switched" "rollback_migration=$migration" ||
+        { hold 'cannot record rollback state'; return; }
 
     # Step 2. Never let an older .prev replace a version that was not moved out.
     if (( switched == 2 )); then
@@ -204,20 +179,20 @@ rollback() {
     # Step 5. Always, with the restored Bot.
     register_commands || { hold 'command registration failed'; return; }
 
-    # Step 6. health, start, final health; after a restore also resume timers.
+    # Step 6. A nested restore leaves the service blocked through registration.
     check_runtime_permissions && run_engine health production >/dev/null &&
+        touch -- "$READY_MARKER" &&
         systemctl start inudoge.service && final_health >/dev/null ||
         { hold 'health, start or final health failed'; return; }
-    result='rolled back'
     if (( restored )); then
-        systemctl start "${TIMERS[@]}" && systemctl is-enabled --quiet "${TIMERS[@]}" &&
-            systemctl is-active --quiet "${TIMERS[@]}" ||
-            result='rolled back; timers are not running'
+        resume_timers || { hold 'timers are not running'; return; }
     fi
+    result='rolled back'
+    finish_update "rollback_object=$object" "rollback_result=$result" 'result=rolled-back' ||
+        { hold 'cannot finalize rollback'; return; }
     ops_error "update $result" || :
     notify 'inudoge update rolled back' \
         "object: $object; result: $result; service: $(service_state)"
-    record "rollback_object=$object" "rollback_result=$result" 'result=rolled-back'
 }
 
 update_interrupted() {
@@ -228,12 +203,16 @@ update_interrupted() {
 # Steps 5-13 under the operations lock taken in step 4.
 update_locked() {
     local before after summary status
-    trap update_interrupted INT TERM HUP
     require_operations_lock ||
         { abort 'operations lock lost'; return "$UPDATE_FAILED"; }
 
     # Step 5.
     stage='stop'
+    [[ -f $READY_MARKER && ! -L $READY_MARKER && ! -e $UPDATE_MARKER && ! -L $UPDATE_MARKER ]] ||
+        { fail 'content or prior update requires verification'; return "$UPDATE_FAILED"; }
+    (set -o noclobber; : >"$UPDATE_MARKER") && sync -f "$STATE_DIR" ||
+        { fail 'cannot protect draws'; return "$UPDATE_FAILED"; }
+    trap update_interrupted INT TERM HUP
     systemctl stop inudoge.service && ! systemctl is-active --quiet inudoge.service ||
         { rollback 'cannot stop service'; return "$UPDATE_FAILED"; }
 
@@ -242,7 +221,8 @@ update_locked() {
     backup=$("$APP_DIR/deploy/backup.sh" db) &&
         (CDPATH='' cd -- "$BACKUP_DIR/db" && sha256sum --quiet --strict -c -- "$backup.sha256") ||
         { backup=; rollback 'pre-update database backup failed'; return "$UPDATE_FAILED"; }
-    record "backup=$BACKUP_DIR/db/$backup"
+    record "backup=$BACKUP_DIR/db/$backup" ||
+        { rollback 'cannot record snapshot'; return "$UPDATE_FAILED"; }
 
     # Step 7. The scripts and their deploy/lib move with the version directory.
     # A signal is deferred until the progress matches the moves that happened.
@@ -271,7 +251,8 @@ update_locked() {
     (( status == 0 )) || summary=
     after=$(schema_count) || after=
     migration=$(update_tool migration "$before" "$after" "$summary") || migration=unknown
-    record "schema_before=$before" "schema_after=$after" "migration=$migration"
+    record "schema_before=$before" "schema_after=$after" "migration=$migration" ||
+        { rollback 'cannot record migration'; return "$UPDATE_FAILED"; }
     (( status == 0 )) && [[ $migration != unknown ]] ||
         { rollback 'migrate failed'; return "$UPDATE_FAILED"; }
 
@@ -289,7 +270,8 @@ update_locked() {
     systemctl start inudoge.service || { rollback 'cannot start service'; return "$UPDATE_FAILED"; }
     stage='final health'
     final_health >/dev/null || { rollback 'final health failed'; return "$UPDATE_FAILED"; }
-    record 'result=updated'
+    finish_update 'result=updated' ||
+        { rollback 'cannot finalize update'; return "$UPDATE_FAILED"; }
 }
 
 # Record the deployed version before anything changes (C§8.6).
@@ -298,7 +280,9 @@ start_record() {
     [[ -d $BACKUP_DIR && ! -L $BACKUP_DIR && ! -L $UPDATE_DIR &&
        $(stat -c '%u:%g:%a' -- "$BACKUP_DIR") == 0:0:700 ]] &&
         install -d -o root -g root -m 0700 -- "$UPDATE_DIR" || return 1
-    deployed=$(update_tool deployed "$UPDATE_DIR") || deployed=unknown
+    [[ -f $APP_DIR/REVISION && ! -L $APP_DIR/REVISION ]] &&
+        deployed=$(cat -- "$APP_DIR/REVISION") &&
+        [[ $deployed =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || return 1
     engine=$(sha256sum -- "$ENGINE_BIN") || return 1
     RECORD=$UPDATE_DIR/update-$(date -u +%Y%m%dT%H%M%SZ).log
     [[ ! -e $RECORD && ! -L $RECORD ]] && (umask 077 && : >"$RECORD") || { RECORD=; return 1; }
@@ -311,7 +295,7 @@ usage() {
 }
 
 main() {
-    local pre commit status
+    local pre commit status changes
     (( $# == 0 )) || { usage; return 2; }
     require_root || return 1
     admin_account || { ops_error 'run with sudo from the administrator account'; return 1; }
@@ -322,6 +306,7 @@ main() {
     stage='preflight'
     [[ -d $APP_DIR && ! -L $APP_DIR && -f $DB_PATH && ! -L $DB_PATH ]] ||
         { fail 'no installed program or database; use install.sh'; return 1; }
+    lock_assembly || { fail 'program assembly busy'; return 1; }
     start_record || { fail 'cannot write the update record'; return 1; }
 
     # Step 1. Fast-forward only, from a clean working copy, so the recorded
@@ -329,7 +314,8 @@ main() {
     stage='pull'
     pre=$(as_admin git -C "$repo_root" rev-parse HEAD) &&
         record "pre_pull_commit=$pre" &&
-        [[ -z $(as_admin git -C "$repo_root" status --porcelain --untracked-files=no) ]] &&
+        changes=$(as_admin git -C "$repo_root" status --porcelain --untracked-files=no) &&
+        [[ -z $changes ]] &&
         as_admin git -C "$repo_root" pull --ff-only &&
         commit=$(as_admin git -C "$repo_root" rev-parse HEAD) &&
         record "commit=$commit" ||
@@ -341,7 +327,8 @@ main() {
 
     # Step 3. Remove a leftover candidate, then assemble a new one.
     stage='assemble'
-    rm -rf -- "$APP_DIR.new" && assemble_release "$APP_DIR.new" ||
+    rm -rf -- "$APP_DIR.new" && assemble_release "$APP_DIR.new" &&
+        [[ $(cat -- "$APP_DIR.new/REVISION") == "$commit" ]] ||
         { abort 'version assembly failed'; return 1; }
 
     # Step 4. Without the lock nothing is switched or rolled back.

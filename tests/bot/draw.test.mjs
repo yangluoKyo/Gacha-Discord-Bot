@@ -65,6 +65,22 @@ async function reply(result, overrides) {
   return { message, logs };
 }
 
+test('an unreadable maintenance path fails closed after acknowledgement', async t => {
+  const card = await fixture(t);
+  const calls = [];
+  const interaction = {
+    guildId, user: { id: userId },
+    async deferReply() { calls.push('defer'); },
+    async editReply({ content }) { calls.push(content); },
+  };
+  // A regular file cannot be traversed as a directory.
+  await handleDraw(interaction, {
+    guildId, updateMarker: join(card.image_path, 'marker'),
+    engineRunner: () => assert.fail('maintenance must not dispatch a draw'),
+  });
+  assert.deepEqual(calls, ['defer', '系统正在维护，请稍后再试。']);
+});
+
 test('AC1 foreign guilds and DMs never reach the runner', async () => {
   for (const other of ['5678', null, undefined]) {
     const { calls, run } = mockDraw(null, { guildId: other });
