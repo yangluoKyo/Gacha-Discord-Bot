@@ -20,6 +20,16 @@ set -o pipefail
     LOG_DIR=$STATE_DIR/logs
     BACKUP_DIR=$STATE_DIR/backups
     MONITOR_DIR=$STATE_DIR/monitor
+    UPDATE_MARKER=$STATE_DIR/update-in-progress
+}
+
+resume_timers() {
+    local timer
+    systemctl start inudoge-backup.timer inudoge-check.timer || return 1
+    for timer in inudoge-backup.timer inudoge-check.timer; do
+        systemctl is-enabled --quiet "$timer" &&
+            systemctl is-active --quiet "$timer" || return 1
+    done
 }
 
 # Only pass fixed diagnostics, never raw command output or credentials.

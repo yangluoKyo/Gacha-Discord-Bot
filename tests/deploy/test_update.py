@@ -32,6 +32,9 @@ APP_DIR=$T/opt/inudoge
 STATE_DIR=$T/state
 BACKUP_DIR=$STATE_DIR/backups
 READY_MARKER=$STATE_DIR/content-ready
+UPDATE_MARKER=$STATE_DIR/update-in-progress
+ASSEMBLY_LOCK=$T/assembly.lock
+sync() { [[ $1 != -d ]] || ! _hit record; }
 DB_PATH=$STATE_DIR/db/inudoge.db
 UPDATE_DIR=$BACKUP_DIR/updates
 RECORD=$T/record
@@ -62,14 +65,16 @@ build_and_test() { _log build_and_test; ! _hit build; }
 assemble_release() {
     _log "assemble_release $1"
     _hit assemble && return 1
-    mkdir -- "$1" && echo new >"$1/version" && mkdir "$1/deploy" &&
+    mkdir -- "$1" && echo new >"$1/version" && echo c2 >"$1/REVISION" && mkdir "$1/deploy" &&
         cp "$T/backup.sh" "$1/deploy/backup.sh"
 }
 systemctl() {
     _log "systemctl $*"
     case "$1:${*: -1}" in
         stop:inudoge.service) _hit stop && return 1; rm -f -- "$T/active" ;;
-        start:inudoge.service) _hit start && return 1; touch -- "$T/active" ;;
+        start:inudoge.service)
+            [[ -f $UPDATE_MARKER && -f $READY_MARKER ]] || return 1
+            _hit start && return 1; touch -- "$T/active" ;;
         is-active:inudoge.service) [[ -f $T/active ]] ;;
         is-enabled:*|is-active:*) ! _hit timers ;;
         *) return 0 ;;
@@ -118,7 +123,7 @@ case $1 in
             (cd -- "$BACKUP_DIR/db" && sha256sum -- "$name" >"$name.sha256")
         [[ " $FAIL " != *" bad-checksum "* ]] || echo broken >"$BACKUP_DIR/db/$name"
         echo "$name" ;;
-    restore) echo "$T/state/staging/restore-x" ;;
+    restore) rm -f -- "$T/state/content-ready"; echo "$T/state/staging/restore-x" ;;
 esac
 '''
 
@@ -176,6 +181,8 @@ class UpdateTest(unittest.TestCase):
         (base / "state/db").mkdir(parents=True)
         (base / "state/db/inudoge.db").write_text("db")
         (base / "state/content-ready").write_text("")
+        if "unfinished" in fail:
+            (base / "state/update-in-progress").touch()
         (base / "active").write_text("")
         (base / "log").write_text("")
         harness = base / "harness.sh"
@@ -196,6 +203,7 @@ class UpdateTest(unittest.TestCase):
             "record": record.read_text().splitlines() if record.exists() else [],
             "active": (base / "active").exists(),
             "marker": (base / "state/content-ready").exists(),
+            "blocked": (base / "state/update-in-progress").exists(),
         }
 
     def assert_sequence(self, log, *expected):
@@ -218,14 +226,15 @@ class UpdateTest(unittest.TestCase):
         self.assertIn(f"rollback_object={object_}", result["record"])
         self.assertTrue(result["active"])
         self.assertTrue(result["marker"])
+        self.assertFalse(result["blocked"])
         notices = self.notices(result)
         self.assertEqual(len(notices), 2, notices)
         self.assertTrue(notices[0].startswith("notify inudoge update failed | stage: "))
         self.assertEqual(notices[1], "notify inudoge update rolled back | "
                          f"object: {object_}; result: rolled back; service: active")
         # C§8.8 steps 3, 5, 6 always run with the restored version.
-        self.assert_sequence(result["log"][result["log"].index(notices[0]):],
-                             "systemctl stop inudoge.service", "install_units old",
+        self.assert_sequence(result["log"], "systemctl stop inudoge.service",
+                             notices[0], "install_units old",
                              "register_commands old", "check_runtime_permissions",
                              "run_engine health production old",
                              "systemctl start inudoge.service", "final_health old")
@@ -237,6 +246,7 @@ class UpdateTest(unittest.TestCase):
         # A start stays blocked even when the service could not be stopped.
         self.assertEqual(result["active"], not stopped)
         self.assertFalse(result["marker"])
+        self.assertTrue(result["blocked"])
         notices = self.notices(result)
         self.assertTrue(notices[-1].startswith(
             f"notify inudoge update rolled back | result: rollback stopped: {reason}"), notices)
@@ -316,9 +326,9 @@ class UpdateTest(unittest.TestCase):
     # ---- AC3 steps 4-13 -------------------------------------------------
 
     def test_update_order(self):
-        self.ordered(body("update_locked"), "trap update_interrupted INT TERM HUP",
-                     "require_operations_lock",
-                     "stage='stop'", "systemctl stop inudoge.service && "
+        self.ordered(body("update_locked"), "require_operations_lock", "stage='stop'",
+                     'sync -f "$STATE_DIR"', "trap update_interrupted INT TERM HUP",
+                     "systemctl stop inudoge.service && "
                      "! systemctl is-active --quiet inudoge.service",
                      "stage='backup'", 'backup=$("$APP_DIR/deploy/backup.sh" db)',
                      'sha256sum --quiet --strict -c -- "$backup.sha256"',
@@ -335,7 +345,7 @@ class UpdateTest(unittest.TestCase):
                      "check_runtime_permissions && run_engine health production",
                      "stage='register commands'", "register_commands",
                      "stage='start'", "systemctl start inudoge.service",
-                     "stage='final health'", "final_health", "record 'result=updated'")
+                     "stage='final health'", "final_health", "finish_update 'result=updated'")
 
         result = self.run_update(before="1", after="2", applied="1")
         self.assertEqual(result["status"], 0, result["stderr"])
@@ -352,6 +362,7 @@ class UpdateTest(unittest.TestCase):
         self.assertTrue(result["record"][0].endswith(
             "/state/backups/db/inudoge-db-20261221T000000Z.sqlite.gz"))
         self.assertTrue(result["active"] and result["marker"])
+        self.assertFalse(result["blocked"])
         self.assertEqual(self.notices(result), [])
 
     def test_command_registration(self):
@@ -368,6 +379,10 @@ class UpdateTest(unittest.TestCase):
         self.assert_sequence(result["log"], "register_commands new", "register_commands old")
 
     def test_lock(self):
+        unfinished = self.run_update(fail="unfinished")
+        self.assertEqual(unfinished["status"], 3)
+        self.assertTrue(unfinished["blocked"])
+        self.assertFalse(any("systemctl" in entry for entry in unfinished["log"]))
         self.ordered(body("main"), "with_operations_lock update update_locked",
                      "status=$?", '"$UPDATE_FAILED") return 1',
                      "*) abort 'operations lock unavailable'")
@@ -450,9 +465,9 @@ class UpdateTest(unittest.TestCase):
     # ---- AC5 rollback by switch progress --------------------------------
 
     def test_rollback_order(self):
-        self.ordered(body("rollback"), "trap '' INT TERM HUP", 'fail "$reason"',
-                     "systemctl stop inudoge.service",
-                     "if systemctl is-active --quiet inudoge.service; then", "hold",
+        self.ordered(body("rollback"), "trap '' INT TERM HUP",
+                     "if ! systemctl stop inudoge.service || systemctl is-active --quiet inudoge.service; then",
+                     'fail "$reason"', "hold",
                      'record "rollback_switched=$switched" "rollback_migration=$migration"',
                      "if (( switched == 2 )); then", "set_aside_failed",
                      'mv -T -- "$APP_DIR" "$APP_DIR.failed" && switched=1',
@@ -464,10 +479,10 @@ class UpdateTest(unittest.TestCase):
                      "register_commands",
                      "check_runtime_permissions && run_engine health production",
                      "systemctl start inudoge.service && final_health",
-                     "if (( restored )); then", 'systemctl start "${TIMERS[@]}"',
+                     "if (( restored )); then", "resume_timers", "finish_update", "'result=rolled-back'",
                      "notify 'inudoge update rolled back'",
                      '"object: $object; result: $result; service: $(service_state)"',
-                     "'result=rolled-back'")
+                     )
         self.ordered(body("set_aside_failed"), "$APP_DIR.failed",
                      "dest=$APP_DIR.failed-$(date -u +%Y%m%dT%H%M%SZ)",
                      'mv -T -- "$APP_DIR.failed" "$dest"')
@@ -475,8 +490,8 @@ class UpdateTest(unittest.TestCase):
         locked = body("update_locked")
         rollbacks = re.findall(r"\{ (?:backup=; )?rollback '([^']+)'; return \"\$UPDATE_FAILED\"; \}",
                                words(locked))
-        self.assertEqual(len(rollbacks), 12, rollbacks)
-        self.assertEqual(locked.count('return "$UPDATE_FAILED"'), len(rollbacks) + 1)
+        self.assertEqual(len(rollbacks), 15, rollbacks)
+        self.assertEqual(locked.count('return "$UPDATE_FAILED"'), len(rollbacks) + 3)
 
     def test_rollback_by_progress(self):
         # Before the switch: the old version never left; .prev is not touched.
@@ -538,7 +553,10 @@ class UpdateTest(unittest.TestCase):
         self.assertFalse(any(line.startswith(("install_units", "register")) for line in stop["log"]))
         # A rollback with a restore keeps reporting when timers do not resume.
         timers = self.run_update(fail="migrate timers", after="2")
-        self.assertIn("rollback_result=rolled back; timers are not running", timers["record"])
+        self.held(timers, "timers are not running")
+        for position in (2, 3, 4):
+            self.held(self.run_update(fail=f"migrate timers#{position}", after="2"),
+                      "timers are not running")
 
     def test_interruption(self):
         self.ordered(body("update_interrupted"), 'rollback "interrupted at $stage"',
@@ -560,40 +578,42 @@ class UpdateTest(unittest.TestCase):
 
     # ---- AC6 records and notifications ----------------------------------
 
-    def records(self, *contents):
-        directory = self.root / "updates"
-        directory.mkdir()
-        for index, text in enumerate(contents):
-            (directory / f"update-2026122{index}T000000Z.log").write_text(text)
-        return directory
-
     def test_deployed_version(self):
-        self.assertEqual(self.ok("deployed", self.root / "missing"), "unrecorded")
-        cases = [
-            (("deployed=a\ncommit=b\nresult=updated\n",), "b"),
-            (("deployed=a\ncommit=b\nresult=updated\n", "deployed=b\ncommit=c\n"
-              "result=rolled-back\n"), "b"),
-            (("deployed=a\ncommit=b\nresult=aborted\n",), "a"),
-            (("deployed=a\ncommit=b\nresult=held\n",), "unknown"),
-            (("deployed=a\ncommit=b\n",), "unknown"),
-            (("deployed=unrecorded\ncommit=b\nresult=aborted\n",), "unrecorded"),
-        ]
-        for contents, expected in cases:
-            with self.subTest(contents=contents):
-                directory = self.records(*contents)
-                (directory / "notes.txt").write_text("ignored")
-                self.assertEqual(self.ok("deployed", directory), expected)
-                for path in directory.iterdir():
-                    path.unlink()
-                directory.rmdir()
-        directory = self.records("no separator\n")
-        self.assertEqual(self.tool("deployed", directory).returncode, 1)
         self.ordered(body("start_record"), "! -L $UPDATE_DIR", "0:0:700",
-                     'install -d -o root -g root -m 0700 -- "$UPDATE_DIR"',
-                     'deployed=$(update_tool deployed "$UPDATE_DIR")',
+                     'deployed=$(cat -- "$APP_DIR/REVISION")',
                      'engine=$(sha256sum -- "$ENGINE_BIN")',
                      "update-$(date -u +%Y%m%dT%H%M%SZ).log", "umask 077",
                      '"deployed=$deployed"', '"deployed_engine_sha256=${engine%% *}"')
+        self.assertNotIn("update_tool deployed", SHELL)
+        self.ordered(body("main"), "lock_assembly", "start_record", "assemble_release",
+                     '"$APP_DIR.new/REVISION"', "with_operations_lock")
+        # Do not trust a prior log after reinstall. Exercise start_record with
+        # an isolated "installed" release and simulated ownership checks.
+        for revision in ("a" * 40, "b" * 40):
+            result = subprocess.run(["bash", "-c", """
+source "$1"
+BACKUP_DIR=$2
+APP_DIR=$2
+UPDATE_DIR=$2/logs-$3
+ENGINE_BIN=$2/REVISION
+stat(){ echo 0:0:700; }
+install(){ mkdir "$UPDATE_DIR"; }
+echo "$3" >"$APP_DIR/REVISION"
+start_record && cat "$RECORD"
+""", "bash", str(DEPLOY / "update.sh"), str(self.root), revision],
+                                    capture_output=True, text=True, check=True)
+            self.assertIn("deployed=" + revision, result.stdout)
+
+    def test_record_errors_fail_closed(self):
+        for failure in ("record#1", "record#2", "record#3"):
+            self.rolled_back(self.run_update(fail=failure))
+        self.held(self.run_update(fail="record"), "cannot record failure")
+        self.held(self.run_update(fail="record#4 final#1"), "cannot record rollback state")
+        self.held(self.run_update(fail="record#5 final#1"), "cannot finalize rollback")
+        result = subprocess.run(["bash", "-c",
+                                 'source "$1"; RECORD=/dev/full; record result=updated',
+                                 "bash", str(DEPLOY / "update.sh")], capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
 
     def test_notifications(self):
         self.ordered(body("fail"), 'ops_error "update failed at $stage: $1"',

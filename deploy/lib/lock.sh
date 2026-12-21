@@ -6,6 +6,13 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh" || return 1
 OPS_LOCK=/run/lock/inudoge.lock
 PUBLICATION_LOCK=/run/lock/inudoge-publish.lock
 
+# Serialize install/update preparation without blocking scheduled operations.
+# The outer script retains fd 7 through the last switch or rollback.
+ASSEMBLY_LOCK=/run/lock/inudoge-assembly.lock
+lock_assembly() {
+    exec 7>"$ASSEMBLY_LOCK" && flock -n 7
+}
+
 # Check the open file description, not just an inherited environment flag or
 # the existence of a locked file. Reacquiring here could hide a lost lock.
 _holds_lock() {
