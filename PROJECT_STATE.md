@@ -76,7 +76,7 @@
 | [TASK-0603](tasks/TASK-0603.md) | 本地 · 版本组装与安装流程 | 待审查 | TASK-0602、TASK-0612 | [#53](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/53)（已合并，待用户标记） |
 | [TASK-0604](tasks/TASK-0604.md) | 本地 · 内容发布（Content Publication） | 待审查 | TASK-0602、TASK-0603 | [#54](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/54)（已合并，待用户标记） |
 | [TASK-0605](tasks/TASK-0605.md) | 本地 · 程序更新与回滚（Update and Rollback） | 待审查 | TASK-0603 | [#55](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/55)（已合并，待用户标记） |
-| TASK-0606 | Pi · 安装、权限与系统加固（System Hardening）演练 | 待开始 | TASK-0603、TASK-0604、TASK-0605 | — |
+| [TASK-0606](tasks/TASK-0606.md) | Pi · 安装、权限与系统加固（System Hardening）演练 | 待审查 | TASK-0603、TASK-0604、TASK-0605 | [比较分支](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0606-pi-install?expand=1)（演练文档，实机未执行） |
 | TASK-0607 | Pi · 备份与恢复（Backup and Restore）演练 | 待开始 | TASK-0606 | — |
 | TASK-0608 | Pi · 内容发布与撤回演练 | 待开始 | TASK-0606 | — |
 | TASK-0609 | Pi · 更新与程序回滚（Rollback）演练 | 待开始 | TASK-0606 | — |
@@ -119,9 +119,11 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 1. [TASK-0503](tasks/TASK-0503.md)、[TASK-0102](tasks/TASK-0102.md)、[TASK-0203](tasks/TASK-0203.md)、[TASK-0510](tasks/TASK-0510.md)、[TASK-0613](tasks/TASK-0613.md) 已依次合并（PR #2–#6）。0613 的完成标记由用户处理。
 2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
 3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二审查结论为通过，修复已合并（#20），完成标记由用户处理。D5 已于 2026-12-21 获批并写入登记和模板。
-4. **D5 落实（2026-12-21，`feat/d5-series-ranges`，[#58](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/58)，待审查）**　写入 `tools/card_ranges.json` 与 `config/pool.json`，已合入含 #57 的 `main`（`f32c595`）并解决冲突。合并后在 Linux 容器 Ubuntu 24.04 非 root、Python 3.13.18、Node.js 24.24.0 复测：`python3 tests/run_all.py` 退出 0（CTest 96 例、2461 条断言，引擎集成 87、Bot 91、工具及入口 79，其中跳过 1），`python3 -B -m unittest discover -s tests/deploy` 87/87。首次安装的 `content-check` 要求卡池所列系列均有清单，因此素材中须同时有 `test2026/` 与 `test2027/` 目录，后者可暂为空目录（隔离目录实测）。正式卡图未交付，未运行安装或 Pi 演练。
+4. **D5 落实（2026-12-21，`feat/d5-series-ranges`，[#58](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/58)，已合并至 `main`（`5e7a46e`））**　写入 `tools/card_ranges.json` 与 `config/pool.json`，已合入含 #57 的 `main`（`f32c595`）并解决冲突。合并后在 Linux 容器 Ubuntu 24.04 非 root、Python 3.13.18、Node.js 24.24.0 复测：`python3 tests/run_all.py` 退出 0（CTest 96 例、2461 条断言，引擎集成 87、Bot 91、工具及入口 79，其中跳过 1），`python3 -B -m unittest discover -s tests/deploy` 87/87。首次安装的 `content-check` 要求卡池所列系列均有清单，因此素材中须同时有 `test2026/` 与 `test2027/` 目录，后者可暂为空目录（隔离目录实测）。正式卡图未交付，未运行安装或 Pi 演练。
 
-**最近交接（2026-12-21 · 阶段六审查修复）**　[独立审查 #56](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/56) 对 `38d8cdc..4034a80` 的结论为不通过。分支 `fix/phase-6` 保留审查基线 `1f15795` 及六份任务中的 38 项验收记录。先同步权威文档和 AGENTS.md（`7a02585`），再修复实现与测试（`2e9911a`），R19 同步六份任务表头和看板。**本地回归通过，待复审，阶段六尚未通过。**
+**最近交接（2026-12-21 · TASK-0606）**　从 `main`（`5e7a46e`）建立 `task/TASK-0606-pi-install`，新增[规格与本地验证记录](tasks/TASK-0606.md)和[隔离 Pi 演练及证据表](tests/deploy/TASK-0606.md)。八项验收对应 P01–P14。WSL 本地 Release 构建及全量入口通过（96 例、2461 条断言，引擎集成 87、Bot 91、工具及入口 79），安装专项选测 11/11，Windows ESLint 通过。Windows 与 WSL 的 001 迁移字节摘要一致。正式卡图待交付。未连接设备、执行部署脚本或注册命令，实机项全部未执行。下一步由用户确认测试环境隔离后从 P01 开始，按脱敏记录复核。
+
+**阶段六审查修复（2026-12-21）**　[独立审查 #56](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/56) 对 `38d8cdc..4034a80` 的结论为不通过。分支 `fix/phase-6` 保留审查基线 `1f15795` 及六份任务中的 38 项验收记录。先同步权威文档和 AGENTS.md（`7a02585`），再修复实现与测试（`2e9911a`），R19 同步六份任务表头和看板。**本地回归通过，待复审，阶段六尚未通过。**
 
 **已批准的决定**　Q1 按 C§8.6、§8.8 和 B§5.1 以持久标记限制更新与回滚期间的抽卡，最终检查及结果记录成功后放行。Q2 按 C§8.1、S§4.5、E§5.6 仅允许运行账户在安装时只读核实业务表是否为空、更新时只读核实迁移数。保留 C§8.9 备份与完整性检查。未改引擎协议、迁移、卡号、正式配置或 D5 取值。
 
@@ -136,7 +138,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 
 **复测通过**　WSL Ubuntu 24.04 非 root、Python 3.12.3。逐个 `bash -n`、`shellcheck -x -P deploy -P deploy/lib deploy/*.sh deploy/lib/*.sh`（临时解包 0.9.0）、`python3 -B -m unittest discover -s tests/deploy` 87/87。`PYTHONDONTWRITEBYTECODE=1 python3 tests/run_all.py` 退出 0，CTest 96 例、2461 条断言，引擎集成 87、Bot 91、工具及入口 79。Windows Node.js 24.19.0 执行 `npm.cmd --prefix bot run lint` 通过。
 
-**调试及限制**　早期部署测试有过期源码断言及夹具换行转义失败，Bot 路径异常用例暴露父目录不可用时可能误放行，已修复并复测。旧快照无分类标记时沿用日备份资格。缺少有效 `REVISION` 的安装须先核实版本，更新会在拉取前退出。未运行 Pi 演练、真实系统安装、服务切换、Discord 注册或通知，未使用生产数据及真实令牌。0601 已取消，由 0611、0612 取代。0606–0610 仍待开始。
+**调试及限制**　早期部署测试有过期源码断言及夹具换行转义失败，Bot 路径异常用例暴露父目录不可用时可能误放行，已修复并复测。旧快照无分类标记时沿用日备份资格。缺少有效 `REVISION` 的安装须先核实版本，更新会在拉取前退出。未运行 Pi 演练、真实系统安装、服务切换、Discord 注册或通知，未使用生产数据及真实令牌。0601 已取消，由 0611、0612 取代。0606 演练文档待审查，0607–0610 仍待开始。
 
 **阶段二审查跟踪**
 
