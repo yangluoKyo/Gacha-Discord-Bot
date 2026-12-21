@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段六本地工作已开始。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1、R8 修复已合并（#32）。TASK-0401 已合并（#33），TASK-0402 已合并（#34），TASK-0403 已合并（#35），TASK-0404 已合并（#36），TASK-0406 已合并（#37），TASK-0407 已合并（#38），阶段四独立审查通过并已合并（#39）。TASK-0501 已合并（#40），TASK-0502 已合并（#41），TASK-0504 已合并（#42），TASK-0505 已合并（#43），TASK-0506 已合并（#44），TASK-0507 已合并（#45），TASK-0508 已合并（#46），TASK-0509 已合并（#47），阶段五独立审查及 R1、R2 修复已合并（#48、#49）。TASK-0611 已合并（#50），TASK-0612 待审查。正式号段尚未确定。
+**更新于 2026-12-21 · v2.3 共 51 项有效任务，阶段六本地工作已开始。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1、R8 修复已合并（#32）。TASK-0401 已合并（#33），TASK-0402 已合并（#34），TASK-0403 已合并（#35），TASK-0404 已合并（#36），TASK-0406 已合并（#37），TASK-0407 已合并（#38），阶段四独立审查通过并已合并（#39）。TASK-0501 已合并（#40），TASK-0502 已合并（#41），TASK-0504 已合并（#42），TASK-0505 已合并（#43），TASK-0506 已合并（#44），TASK-0507 已合并（#45），TASK-0508 已合并（#46），TASK-0509 已合并（#47），阶段五独立审查及 R1、R2 修复已合并（#48、#49）。TASK-0611 已合并（#50），TASK-0612 已合并（#51），TASK-0602 待审查。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -17,7 +17,7 @@
 | 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | TASK-0301 至 TASK-0310 已合并（#21–#30） | CTest 1/1（92 例、2398 条断言），进程 38/38 通过。覆盖默认 99 抽、跨重置等待、同日并发、坏池取回及失败回滚。阶段三独立审查结论为通过，D8 方案 B 修复已合并（#32） |
 | 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | TASK-0401 `profile` 已合并（#33），TASK-0402 `inventory` 已合并（#34），TASK-0403 `health` 底层检查已合并（#35），TASK-0404 八项编排已合并（#36），TASK-0406 `migrate` 已合并（#37），TASK-0407 综合验证已合并（#38） | `profile` 进程测试 7/7 通过，覆盖六项统计、未建档、依赖隔离与错误响应；背包进程测试 10/10 通过，覆盖完整收藏、筛选、排序、分页、空结果与依赖隔离；`health` 底层 4 个单元用例、6 个数据库进程用例及 10 个编排进程用例通过，覆盖首错、跳过、独立项继续及暂存内容恢复。迁移专项 9/9 通过，覆盖建库、升级、校验、重建与部分提交。五操作综合验证新增 7 例通过，覆盖六条执行路径、请求首错、依赖隔离及结构版本。阶段四独立审查复测 CTest 96 例、2461 条断言，进程 87/87，结论为通过，R1–R6 均为 Low |
 | 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | TASK-0501 机器人基础与权限已合并（#40），TASK-0502 响应协议、错误映射与日志已合并（#41），TASK-0504 引擎调用器已合并（#42），TASK-0505 卡片展示、附件与格式化已合并（#43），TASK-0506 `/draw` 命令已合并（#44），TASK-0507 `/inudoge profile` 已合并（#45），TASK-0508 `/inudoge inventory` 与无状态分页已合并（#46），TASK-0509 交互分派与完整模拟测试已合并（#47） | Bot 模拟测试 86/86 和 ESLint 通过，覆盖服务范围、确认顺序、回复可见性、跨用户权限、重启翻页、失败处理与共享队列。阶段五独立审查复测全量入口退出 0，结论为通过。R1–R2（Medium）修复已合并（#49），修复后 Bot 89/89，R3–R7 为 Low 未处理 |
-| 六 · [生产部署（Production Deployment）](<docs/inudoge — 核心设计、日志与部署.md#core-10-6>) | Pi、systemd、安装更新、完整内容发布演练、日志通知、备份、恢复与回滚 | TASK-0611 共享函数、运维锁、启停与日志已合并（#50），TASK-0612 通知、定时检查与六个单元待审查 | 本地静态检查与独立干跑 16/16 通过，未执行部署脚本及 Pi 演练 |
+| 六 · [生产部署（Production Deployment）](<docs/inudoge — 核心设计、日志与部署.md#core-10-6>) | Pi、systemd、安装更新、完整内容发布演练、日志通知、备份、恢复与回滚 | TASK-0611 共享函数、运维锁、启停与日志已合并（#50），TASK-0612 通知、定时检查与六个单元已合并（#51），TASK-0602 备份与恢复待审查 | 本地静态检查与独立干跑 29/29 通过（0602 新增 13），未执行部署脚本及 Pi 演练 |
 | 七 · [验收（Acceptance Tests）](<docs/inudoge — 核心设计、日志与部署.md#core-10-7>) | 按 C§9.1–9.6 逐项核验稳定版 | 尚未开始 | 尚未开始 |
 
 `tests/run_all.py` 默认在临时目录构建引擎，运行 CTest（含统计分布检验）、引擎集成测试（Integration Tests）、Bot 模拟测试和内容工具测试。在 `bot/` 使用 Node.js 24（`^24.2.0`）和 `npm ci` 准备依赖。目标设备部署演练（Deployment Rehearsal）单独执行。
@@ -70,9 +70,9 @@
 | [TASK-0509](tasks/TASK-0509.md) | 交互分派与完整模拟测试（Mock Tests） | 待审查 | TASK-0506、TASK-0507、TASK-0508 | [#47](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/47)（已合并，待用户标记） |
 | [TASK-0510](tasks/TASK-0510.md) | ★ 卡图缺失与附件超限的展示决定 | 已完成 | — | #5 |
 | [TASK-0611](tasks/TASK-0611.md) | 本地 · 共享函数、运维锁、启停与日志 | 待审查 | TASK-0509、TASK-0613 | [#50](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/50)（已合并，待用户标记） |
-| [TASK-0612](tasks/TASK-0612.md) | 本地 · 通知、定时检查与六个 systemd 单元（systemd Units） | 待审查 | TASK-0611 | [分支比较](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0612-monitoring?expand=1)（无 `gh`，未开 PR） |
+| [TASK-0612](tasks/TASK-0612.md) | 本地 · 通知、定时检查与六个 systemd 单元（systemd Units） | 待审查 | TASK-0611 | [#51](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/51)（已合并，待用户标记） |
 | [TASK-0613](tasks/TASK-0613.md) | ★ 内容恢复与 `data.base` 基线判定 | 待审查 | — | #6（已合并，待用户标记） |
-| TASK-0602 | 本地 · 备份与恢复（Backup and Restore） | 待开始 | TASK-0611、TASK-0613 | — |
+| [TASK-0602](tasks/TASK-0602.md) | 本地 · 备份与恢复（Backup and Restore） | 待审查 | TASK-0611、TASK-0613 | [分支比较](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0602-backup?expand=1)（无 `gh`，未开 PR） |
 | TASK-0603 | 本地 · 版本组装与安装流程 | 待开始 | TASK-0602、TASK-0612 | — |
 | TASK-0604 | 本地 · 内容发布（Content Publication） | 待开始 | TASK-0602、TASK-0603 | — |
 | TASK-0605 | 本地 · 程序更新与回滚（Update and Rollback） | 待开始 | TASK-0603 | — |
@@ -120,7 +120,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
 3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二审查结论为通过，修复已合并（#20），完成标记由用户处理。D5 在首次正式内容准备前确认。
 
-**最近交接（2026-12-20 · TASK-0612）**　基于最新 `main`（`b26ec23`，含 #50），补齐 [TASK-0612](tasks/TASK-0612.md) 规格与记录，实现 `deploy/notify.sh`、`check.sh` 和 `deploy/systemd/` 六个单元。WSL `python3 -B -m unittest discover -s tests/deploy -v` 静态检查与独立干跑 16/16，含离线单元解析和启动条件。Bash 语法、ShellCheck 和 ESLint 通过。基线和回归 `python3 tests/run_all.py` 均退出 0，CTest 96 例、2461 条断言，引擎进程 87/87、Bot 89/89、工具及入口 79/79。未运行部署脚本或 Pi 演练，未连接 Discord。后续内容切换须按任务记录管理 `/var/lib/inudoge/content-ready`，数据库快照按 C§8.9 的 UTC 文件名与校验文件配对。无新增待决项。
+**最近交接（2026-12-21 · TASK-0602）**　基于最新 `main`（`f5f8441`，含 #50、#51），补齐 [TASK-0602](tasks/TASK-0602.md) 规格与记录，新增 `deploy/backup.sh`：定时与嵌套数据库快照、仅在持锁时生成的内容版本、`.partial` 加硬链接的不覆盖提交、7 日 4 周与 3 版本保留、USB 副本，以及保留内容和恢复最新内容的两条恢复路径。WSL `python3 -B -m unittest discover -s tests/deploy -v` 29/29（新增 13），`bash -n`、ShellCheck 通过。基线和回归 `python3 tests/run_all.py` 均退出 0，CTest 96 例、2461 条断言，引擎进程 87/87、Bot 89/89、工具及入口 79/79。未运行部署脚本或 Pi 演练。衔接约定：恢复期间移除 `content-ready`、生产 `health` 通过后重建；`restore --no-start` 留给 0605 在 §8.8 中先注册命令再启动；备份命令打印新归档名。无新增待决项。
 
 **阶段二审查跟踪**
 
@@ -171,4 +171,4 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 | R6 | 0501–0509 | Low | 任务表头 PR 字段仍为比较链接，看板 0509 行未更新 | 看板已改为 #47，任务表头待修 |
 | R7 | 0504 | Low | 已收到 `exit` 后超时不再终止，后代进程持有管道时名额可能长期占用 | 理论边界，建议超时时销毁管道 |
 
-下一步审查 TASK-0612。TASK-0602（备份与恢复）可独立开展，两项合并后可开展 TASK-0603（版本组装与安装流程）。
+下一步审查 TASK-0602。合并后可开展 TASK-0603（版本组装与安装流程）。
