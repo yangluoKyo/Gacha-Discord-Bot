@@ -1,0 +1,30 @@
+[Unit]
+Description=inudoge Discord Gacha Bot
+# Remove before content changes. Restore only after commit or verified withdrawal.
+ConditionPathExists=/var/lib/inudoge/content-ready
+ConditionPathIsDirectory=/var/lib/inudoge/data
+StartLimitIntervalSec=300
+StartLimitBurst=5
+OnFailure=inudoge-notify@%n.service
+After=network-online.target
+Wants=network-online.target
+After=time-sync.target
+Wants=time-sync.target
+
+[Service]
+Type=simple
+User=inudoge
+Group=inudoge
+WorkingDirectory=/opt/inudoge/bot
+EnvironmentFile=/etc/inudoge.env
+ExecStart=/usr/bin/node /opt/inudoge/bot/index.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/inudoge/db /var/lib/inudoge/logs
+PrivateTmp=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

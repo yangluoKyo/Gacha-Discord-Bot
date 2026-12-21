@@ -1,0 +1,9 @@
+[Unit]
+Description=Hourly inudoge checks
+
+[Timer]
+OnCalendar=hourly
+Unit=inudoge-check.service
+
+[Install]
+WantedBy=timers.target

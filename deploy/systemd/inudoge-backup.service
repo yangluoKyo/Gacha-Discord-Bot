@@ -1,0 +1,7 @@
+[Unit]
+Description=inudoge database backup
+OnFailure=inudoge-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/inudoge/deploy/backup.sh

@@ -1,0 +1,6 @@
+[Unit]
+Description=Check inudoge health, disk space and backup age
+
+[Service]
+Type=oneshot
+ExecStart=/opt/inudoge/deploy/check.sh
