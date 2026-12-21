@@ -1,6 +1,6 @@
 # inudoge · 项目状态
 
-**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段五已开始。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1、R8 修复已合并（#32）。TASK-0401 已合并（#33），TASK-0402 已合并（#34），TASK-0403 已合并（#35），TASK-0404 已合并（#36），TASK-0406 已合并（#37），TASK-0407 已合并（#38），阶段四独立审查通过并已合并（#39）。TASK-0501 已合并（#40），TASK-0502 已合并（#41），TASK-0504 已合并（#42），TASK-0505 待审查。正式号段尚未确定。
+**更新于 2026-12-20 · v2.3 共 51 项有效任务，阶段五已开始。** TASK-0101 至 TASK-0106 已合入 `main`（#8–#12），阶段一审查修复已合并（#14）。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二独立审查结论为通过，修复已合并（#20）。TASK-0301 至 TASK-0310 已合并（#21–#30），阶段三独立审查结论为通过，R1、R8 修复已合并（#32）。TASK-0401 已合并（#33），TASK-0402 已合并（#34），TASK-0403 已合并（#35），TASK-0404 已合并（#36），TASK-0406 已合并（#37），TASK-0407 已合并（#38），阶段四独立审查通过并已合并（#39）。TASK-0501 已合并（#40），TASK-0502 已合并（#41），TASK-0504 已合并（#42），TASK-0505 已合并（#43），TASK-0506 待审查。正式号段尚未确定。
 
 新会话先读 [AGENTS.md](AGENTS.md)，再用 [INDEX.md](INDEX.md) 定位下述代号和章节。下表列的是计划交付物，不能据此推断目录或文件已经存在。
 
@@ -16,7 +16,7 @@
 | 二 · [数据库基础（Database Foundation）](<docs/inudoge — 核心设计、日志与部署.md#core-10-2>) | SQLite 封装、迁移机制、表、约束、索引和事务辅助函数 | TASK-0201 CMake 三目标与 doctest 骨架已合并（#15）；TASK-0202 `db.h`/`db.cpp` 连接与事务封装已合并（#16）；TASK-0204 迁移机制已合并（#17）；TASK-0205 初始结构与目标版本 1 已合并（#18） | TASK-0206 已合并（#19），阶段二审查结论为通过。WSL 构建 0 警告，CTest 1/1（43 例、747 条断言）通过。审查修复实现 D7 重建标记，修复后 43 例、797 条断言通过 |
 | 三 · [引擎核心（Engine Core）](<docs/inudoge — 核心设计、日志与部署.md#core-10-3>) | 请求处理、时钟、随机抽样、卡片仓库、卡池、`draw` | TASK-0301 至 TASK-0310 已合并（#21–#30） | CTest 1/1（92 例、2398 条断言），进程 38/38 通过。覆盖默认 99 抽、跨重置等待、同日并发、坏池取回及失败回滚。阶段三独立审查结论为通过，D8 方案 B 修复已合并（#32） |
 | 四 · [查询与运维操作（Read and Operational Actions）](<docs/inudoge — 核心设计、日志与部署.md#core-10-4>) | `profile`、`inventory`、`health`、`migrate` 操作入口 | TASK-0401 `profile` 已合并（#33），TASK-0402 `inventory` 已合并（#34），TASK-0403 `health` 底层检查已合并（#35），TASK-0404 八项编排已合并（#36），TASK-0406 `migrate` 已合并（#37），TASK-0407 综合验证已合并（#38） | `profile` 进程测试 7/7 通过，覆盖六项统计、未建档、依赖隔离与错误响应；背包进程测试 10/10 通过，覆盖完整收藏、筛选、排序、分页、空结果与依赖隔离；`health` 底层 4 个单元用例、6 个数据库进程用例及 10 个编排进程用例通过，覆盖首错、跳过、独立项继续及暂存内容恢复。迁移专项 9/9 通过，覆盖建库、升级、校验、重建与部分提交。五操作综合验证新增 7 例通过，覆盖六条执行路径、请求首错、依赖隔离及结构版本。阶段四独立审查复测 CTest 96 例、2461 条断言，进程 87/87，结论为通过，R1–R6 均为 Low |
-| 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | TASK-0501 机器人基础与权限已合并（#40），TASK-0502 响应协议、错误映射与日志已合并（#41），TASK-0504 引擎调用器已合并（#42），TASK-0505 卡片展示、附件与格式化待审查 | 模拟测试 45/45 和 ESLint 通过，新增 12 例覆盖时间、概率、卡片、附件替换与无图降级。命令业务与完整分派待接入 |
+| 五 · [交互层（Discord Bot）](<docs/inudoge — 核心设计、日志与部署.md#core-10-5>) | Discord.js 调用、命令、卡片、翻页、权限及错误处理 | TASK-0501 机器人基础与权限已合并（#40），TASK-0502 响应协议、错误映射与日志已合并（#41），TASK-0504 引擎调用器已合并（#42），TASK-0505 卡片展示、附件与格式化已合并（#43），TASK-0506 `/draw` 命令待审查 | 模拟测试 54/54 和 ESLint 通过，新增 9 例覆盖抽卡权限、确认顺序、当日取回、附件与错误。资料、背包和完整分派待接入 |
 | 六 · [生产部署（Production Deployment）](<docs/inudoge — 核心设计、日志与部署.md#core-10-6>) | Pi、systemd、安装更新、完整内容发布演练、日志通知、备份、恢复与回滚 | 尚未开始 | 尚未开始 |
 | 七 · [验收（Acceptance Tests）](<docs/inudoge — 核心设计、日志与部署.md#core-10-7>) | 按 C§9.1–9.6 逐项核验稳定版 | 尚未开始 | 尚未开始 |
 
@@ -63,8 +63,8 @@
 | [TASK-0502](tasks/TASK-0502.md) | 响应协议（Response Protocol）、错误映射（Error Mapping）与日志（Logging） | 待审查 | TASK-0501 | [#41](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/41)（已合并，待用户标记） |
 | [TASK-0503](tasks/TASK-0503.md) | ★ 系列标识与 `customId` 编码决定 | 已完成 | — | #2 |
 | [TASK-0504](tasks/TASK-0504.md) | 引擎调用器 `engineRunner.js` | 待审查 | TASK-0502 | [#42](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/42)（已合并，待用户标记） |
-| [TASK-0505](tasks/TASK-0505.md) | 卡片展示、附件与全部格式化函数 | 待审查 | TASK-0501、TASK-0510 | [`task/TASK-0505-card-presentation`](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0505-card-presentation?expand=1) |
-| TASK-0506 | `/draw` 命令 | 待开始 | TASK-0504、TASK-0505 | — |
+| [TASK-0505](tasks/TASK-0505.md) | 卡片展示、附件与全部格式化函数 | 待审查 | TASK-0501、TASK-0510 | [#43](https://github.com/yangluoKyo/Gacha-Discord-Bot/pull/43)（已合并，待用户标记） |
+| [TASK-0506](tasks/TASK-0506.md) | `/draw` 命令 | 待审查 | TASK-0504、TASK-0505 | [`task/TASK-0506-draw-command`](https://github.com/yangluoKyo/Gacha-Discord-Bot/compare/main...task/TASK-0506-draw-command?expand=1) |
 | TASK-0507 | `/inudoge profile` 命令 | 待开始 | TASK-0504、TASK-0505 | — |
 | TASK-0508 | `/inudoge inventory` 与无状态分页（Stateless Pagination） | 待开始 | TASK-0503、TASK-0504、TASK-0505、TASK-0507 | — |
 | TASK-0509 | 交互分派与完整模拟测试（Mock Tests） | 待开始 | TASK-0506、TASK-0507、TASK-0508 | — |
@@ -120,7 +120,7 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 2. TASK-0101、TASK-0105、TASK-0103 与 TASK-0104 已合并（#8–#11），完成标记由用户处理。TASK-0106 已合并（#12）。
 3. 阶段一修复已合并（#14），阶段一任务的完成标记由用户处理。TASK-0201 至 TASK-0206 已合并（#15–#19），阶段二审查结论为通过，修复已合并（#20），完成标记由用户处理。D5 在首次正式内容准备前确认。
 
-**最近交接（2026-12-20 · TASK-0505）**　基于 `main` 的 `953771d`（#42），新增 `bot/presentation/cardMessage.js`、`formatters.js` 和 `tests/bot/cardMessage.test.mjs`。抽卡与背包可分别使用 `drawCardMessage`、`inventoryCardMessage` 构建回复，资料用 `formatRateBp`。分派仍应共享一个 `createEngineRunner(env)` 实例。WSL `python3 tests/run_all.py` 退出 0，Release 构建、CTest 1/1（96 例、2461 条断言）、引擎进程 87/87、Bot 45/45、工具及入口 78/78 通过。Windows Node.js 24.19.0 下专项 12/12、Bot 45/45、ESLint 通过。仅用临时文件和模拟交互，未连接 Discord、注册命令或执行部署演练。两端均无 `gh`，看板提供比较链接。无新增待决项。阶段四 E§12.2 运行账户及部署调用方识别 `ok=false` 的核验仍留给 TASK-0611、TASK-0603。
+**最近交接（2026-12-20 · TASK-0506）**　基于 `main` 的 `d796c7f`（#43），新增 `bot/commands/draw.js` 和 `tests/bot/draw.test.mjs`，移除命令目录占位文件。TASK-0509 分派 `/draw` 时调用 `handleDraw(interaction, { guildId: env.GUILD_ID, engineRunner })`，共享一个 `createEngineRunner(env)` 实例。命令已负责服务器检查、公开确认、一次引擎请求及编辑回复。WSL `python3 tests/run_all.py` 退出 0，Release 构建、CTest 1/1（96 例、2461 条断言）、引擎进程 87/87、Bot 54/54、工具及入口 78/78 通过。Windows Node.js 24.19.0 下专项 9/9、Bot 54/54、ESLint 通过。仅用隔离数据和模拟交互，未连接 Discord、注册命令或执行部署演练。两端均无 `gh`，看板提供比较链接。无新增待决项。阶段四 E§12.2 运行账户及部署调用方识别 `ok=false` 的核验仍留给 TASK-0611、TASK-0603。
 
 **阶段二审查跟踪**
 
@@ -159,4 +159,4 @@ TASK-0701 按 C§10.7 的顺序复核游戏规则、引擎、数据、Discord.js
 | R5 | 0407 | Low | `test_paths.py` 环境隔离用例只断言测试自身传入的字典 | TASK-0504 AC1 已验证传给模拟 `spawn` 的环境仅含三个路径，排除虚构凭据和其他变量 |
 | R6 | 0401–0407 | Low | 任务表头 PR 字段仍为比较链接，0401 交接写「未合并」 | 看板 0407 已改为 #38，任务表头待修 |
 
-下一步审查 TASK-0505。合并后可在 TASK-0506 接入 `/draw`，在 TASK-0507 接入 `/inudoge profile`。阶段四 R1–R6 不阻塞阶段五。
+下一步审查 TASK-0506。TASK-0507 的前置已合并，可接入 `/inudoge profile`。阶段四 R1–R6 不阻塞阶段五。
