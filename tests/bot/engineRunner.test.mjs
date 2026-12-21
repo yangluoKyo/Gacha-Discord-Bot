@@ -25,7 +25,8 @@ function setup(t, onWrite) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const children = [];
   const logs = [];
-  const logger = createLogger(line => logs.push(JSON.parse(line)));
+  // Like index.js, only the Discord token is a known secret.
+  const logger = createLogger(line => logs.push(JSON.parse(line)), [env.DISCORD_TOKEN]);
   const spawn = t.mock.fn(() => {
     const child = new EventEmitter();
     children.push(child);
@@ -89,7 +90,33 @@ test('AC2 AC7 exit precedes the last UTF-8 bytes, only close permits validation'
   assert.equal(logs[0].source, 'engine');
   assert.equal(logs[0].exit_code, 0);
   assert.equal(logs[0].error_code, 'DB_ERROR');
-  assert.doesNotMatch(JSON.stringify(logs), /内部诊断|fake-token/);
+  assert.equal(logs[0].detail, '内部诊断\n[redacted]');
+  assert.doesNotMatch(JSON.stringify(logs), /fake-token/);
+});
+
+test('AC7 process failures keep a redacted stderr excerpt of at most 2048 bytes', async t => {
+  const { run, children, logs } = setup(t);
+  const crash = run(request);
+  children[0].stderr.emit('data', Buffer.from('sqlite open failed: /tmp/test.db TOKEN=abc fake-token'));
+  children[0].finish(3);
+  assert.deepEqual(await crash, processError);
+  assert.equal(logs[0].reason, 'exit');
+  assert.equal(logs[0].detail, 'sqlite open failed: [path] TOKEN=[redacted] [redacted]');
+
+  const flood = run(request);
+  children[1].stderr.emit('data', Buffer.from('星'.repeat(5000)));
+  children[1].finish(4);
+  assert.deepEqual(await flood, processError);
+  assert.ok(Buffer.byteLength(logs[1].detail) <= 2048);
+  assert.ok(logs[1].detail.endsWith('…'));
+  assert.doesNotMatch(logs[1].detail, /\uFFFD/);
+
+  const quiet = run(request);
+  children[2].output();
+  children[2].finish();
+  await quiet;
+  assert.equal(logs[2].ok, true);
+  assert.ok(!('detail' in logs[2]));
 });
 
 test('AC3 AC6 synchronous launch failure leaves all slots available', async t => {
@@ -250,5 +277,9 @@ test('AC2 AC3 AC6 AC7 full queue rejects without spawning, each outcome frees ex
     assert.ok(Number.isFinite(log.duration_ms) && log.duration_ms >= 0);
     if (!log.ok) assert.ok(log.error_code && log.diagnostic);
   }
-  assert.doesNotMatch(JSON.stringify(logs), /内部诊断|fake-token|fake-webhook|private-value|user_id/);
+  for (const log of logs) {
+    if (log.error_code === 'DB_ERROR') assert.equal(log.detail, '内部诊断');
+    else assert.ok(!('detail' in log));
+  }
+  assert.doesNotMatch(JSON.stringify(logs), /fake-token|fake-webhook|private-value|user_id/);
 });

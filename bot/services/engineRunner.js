@@ -9,6 +9,7 @@ import { logger as defaultLogger } from './logger.js';
 function exchange(child, request) {
   return new Promise(resolve => {
     const chunks = [];
+    const errors = [];
     let stdoutBytes = 0;
     let stderrBytes = 0;
     let failure;
@@ -36,8 +37,10 @@ function exchange(child, request) {
       checkStatus(code, signal);
       closed = true;
       clearTimeout(timer);
-      if (failure) resolve({ ...failure, exit_code: code });
-      else resolve({ stdout: Buffer.concat(chunks, stdoutBytes) });
+      // stderr is bounded by its limit and is only ever logged as an excerpt.
+      const stderr = Buffer.concat(errors);
+      if (failure) resolve({ ...failure, exit_code: code, stderr });
+      else resolve({ stdout: Buffer.concat(chunks, stdoutBytes), stderr });
     });
 
     // A startup failure may leave the pipes unavailable before error/close.
@@ -53,11 +56,12 @@ function exchange(child, request) {
       if (stdoutBytes > MAX_ENGINE_STDOUT_BYTES) fail('stdout_limit');
       else chunks.push(chunk);
     });
-    // Drain diagnostics, but never retain private engine text for logging.
+    // Keep diagnostics within the limit. The logger redacts and truncates them.
     child.stderr.on('data', chunk => {
       if (failure || closed) return;
       stderrBytes += chunk.length;
       if (stderrBytes > MAX_ENGINE_STDERR_BYTES) fail('stderr_limit');
+      else errors.push(chunk);
     });
 
     function inputError(error) {
@@ -81,9 +85,9 @@ export function createEngineRunner(env, { spawn = spawnProcess, logger = default
 
   return async function runEngine({ action, ...params }) {
     const startedAt = performance.now();
-    function rejectCall(error_code, reason, exit_code) {
+    function rejectCall(error_code, reason, exit_code, stderr) {
       logger.request({
-        action, ok: false, error_code, source: 'bot', reason, exit_code,
+        action, ok: false, error_code, source: 'bot', reason, exit_code, stderr,
         duration_ms: performance.now() - startedAt,
       });
       return { ok: false, error_code };
@@ -109,8 +113,10 @@ export function createEngineRunner(env, { spawn = spawnProcess, logger = default
         return rejectCall('ENGINE_PROCESS_ERROR', 'spawn');
       }
       const result = await exchange(child, request);
-      if (result.error_code) return rejectCall(result.error_code, result.reason, result.exit_code);
-      return parseEngineResponse(result.stdout, action, { startedAt, logger });
+      if (result.error_code) {
+        return rejectCall(result.error_code, result.reason, result.exit_code, result.stderr);
+      }
+      return parseEngineResponse(result.stdout, action, { startedAt, logger, stderr: result.stderr });
     } finally {
       // Transfer the reserved slot directly so a new arrival cannot take it.
       if (queue.length) queue.shift()();

@@ -75,7 +75,7 @@ function protocolProblem(response, action) {
 // Only after a clean process close. Pass the request's performance.now() start
 // time so the one request log includes the engine call as well as validation.
 export function parseEngineResponse(stdout, action, {
-  startedAt = performance.now(), logger = defaultLogger,
+  startedAt = performance.now(), logger = defaultLogger, stderr,
 } = {}) {
   let response;
   try {
@@ -88,7 +88,9 @@ export function parseEngineResponse(stdout, action, {
   const result = reason ? { ok: false, error_code: 'ENGINE_PROTOCOL_ERROR' } : response;
   logger.request({
     action, ok: result.ok, error_code: result.error_code, source: reason ? 'bot' : 'engine',
-    exit_code: 0, duration_ms: performance.now() - startedAt, reason,
+    exit_code: 0, duration_ms: performance.now() - startedAt, reason, stderr,
+    // The logger keeps a redacted excerpt only for the error codes of B§9.2.
+    message: reason ? undefined : response.message,
   });
   return result;
 }

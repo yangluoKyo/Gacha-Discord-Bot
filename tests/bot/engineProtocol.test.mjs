@@ -49,7 +49,13 @@ function check(stdout, action, expected, reason) {
     assert.equal(log.error_code, expected.error_code);
     assert.equal(log.exit_code, 0);
   }
-  assert.doesNotMatch(JSON.stringify(log), /private diagnostic|sample\.png/);
+  // Only DB_ERROR and INTERNAL_ERROR keep the engine message, as a redacted excerpt.
+  const { detail, ...rest } = log;
+  if (detail !== undefined) {
+    assert.ok(!reason && ['DB_ERROR', 'INTERNAL_ERROR'].includes(expected.error_code));
+    assert.equal(detail, 'private diagnostic');
+  }
+  assert.doesNotMatch(JSON.stringify(rest), /private diagnostic|sample\.png/);
 }
 
 function valid(response) {

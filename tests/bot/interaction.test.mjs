@@ -235,3 +235,54 @@ test('AC5 commands and pagination share four processes and 32 waiting slots', as
   assert.equal(jobs[6].request.page, 2);
   assert.equal(jobs.length, 36);
 });
+
+test('AC4 unexpected failures after acknowledgement still answer publicly without another engine call', async t => {
+  const bot = await setup(t);
+  // discord.js marks the interaction as deferred once the acknowledgement succeeds.
+  const acknowledged = (...args) => {
+    const input = interaction(...args);
+    for (const ack of ['deferReply', 'deferUpdate']) {
+      input[ack] = async () => {
+        input.calls.push([ack]);
+        input.deferred = true;
+      };
+    }
+    return input;
+  };
+  // A title beyond Discord's 256-character limit makes the embed builder throw.
+  const longCard = { ...bot.card, display_name: 'x'.repeat(300) };
+
+  const draw = acknowledged('draw');
+  const drawing = bot.receive(draw);
+  await setImmediate();
+  bot.jobs.at(-1).finish({
+    ok: true, card: longCard, draw: { is_new: true, ur_rate_bp: 200, next_ur_rate_bp: 200 },
+    stats: { total_draws: 1, non_ur_streak: 1 },
+  });
+  await drawing;
+  assert.deepEqual(draw.calls, [['deferReply'], ['editReply', {
+    content: fallback, embeds: [], components: [], attachments: [], files: [],
+  }]]);
+
+  const button = acknowledged();
+  const paging = bot.receive(button);
+  await setImmediate();
+  bot.jobs.at(-1).finish({ ok: true, page: 2, page_size: 1, total_items: 3, total_pages: 3, cards: [longCard] });
+  await paging;
+  assert.deepEqual(button.calls, [['deferUpdate'], ['followUp', { content: fallback }]]);
+
+  assert.equal(bot.jobs.length, 2);
+  assert.deepEqual(bot.logs.filter(log => log.event).map(log => log.event),
+    ['interaction_failed', 'interaction_failed']);
+
+  // A rejected fallback is swallowed and the listener keeps working.
+  const expired = acknowledged('inudoge', 'profile');
+  expired.editReply = async () => { throw new Error('mock-token'); };
+  const pending = bot.receive(expired);
+  await setImmediate();
+  bot.jobs.at(-1).finish({ ok: true, stats: { total_draws: 0, unique_cards: 0, unique_ur_cards: 0,
+    non_ur_streak: 0, current_ur_rate_bp: 200, drew_today: false } });
+  await pending;
+  assert.equal(bot.jobs.length, 3);
+  assert.doesNotMatch(JSON.stringify(bot.logs), /mock-token/);
+});

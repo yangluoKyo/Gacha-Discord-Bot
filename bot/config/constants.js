@@ -5,6 +5,7 @@ export const MAX_ENGINE_QUEUE = 32;
 export const MAX_ENGINE_STDOUT_BYTES = 1048576;
 export const MAX_ENGINE_STDERR_BYTES = 262144;
 export const INVENTORY_PAGE_SIZE = 1;
+export const MAX_DIAGNOSTIC_BYTES = 2048;
 
 export const COMMAND = Object.freeze({
   DRAW: 'draw',

@@ -432,6 +432,27 @@ class ManifestWriteTest(StagedSeriesCase):
         self.image("[R]extra.jpg")
         self.reject_cli("CARD_ID_RANGE_EXHAUSTED")
 
+    def test_card_title_fits_discord_embed_limit(self):
+        # "[N] " plus the display text must stay within 256 UTF-16 code units.
+        manifest, record = self.prepare(self.target)
+        card = manifest["cards"][0]
+        for text in ("a" * 252, "星" * 252, "🐕" * 126):
+            with self.subTest(length=len(text)):
+                self.stage({**manifest, "cards": [{**card, "display_name": text}]}, record)
+                self.prepare(self.target)
+                self.assertEqual(self.invoke(self.target).returncode, 0)
+        for text in ("a" * 253, "🐕" * 126 + "a"):
+            with self.subTest(length=len(text)):
+                self.stage({**manifest, "cards": [{**card, "display_name": text}]}, record)
+                with self.assertRaisesRegex(ValueError, "CARD_TITLE_TOO_LONG: 1000"):
+                    self.prepare(self.target)
+                self.reject_cli("CARD_TITLE_TOO_LONG")
+        self.stage(manifest, record)
+        self.reject_candidate(
+            {**manifest, "cards": [{**card, "display_name": "a" * 253}]},
+            record, "CARD_TITLE_TOO_LONG",
+        )
+
     def test_identity_and_metadata_cannot_change(self):
         manifest, record = self.prepare(self.target)
         original = manifest["cards"][0]
