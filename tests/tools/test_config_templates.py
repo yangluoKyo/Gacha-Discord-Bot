@@ -21,7 +21,7 @@ class ConfigTemplatesTest(unittest.TestCase):
             return json.load(stream)
 
     def test_pool_structure(self):
-        # D5 is pending. Keep both states in the fixture even after approval.
+        # Keep both states in the fixture, whatever the approved D5 values are.
         sources = [_FIXTURES / "pool.json"]
         if (_CONFIG / "pool.json").exists():
             sources.append(_CONFIG / "pool.json")

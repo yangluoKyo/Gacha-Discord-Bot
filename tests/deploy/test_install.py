@@ -444,8 +444,6 @@ class InstallTest(unittest.TestCase):
             self.fails("registry", registry, message="D5")
         registry.write_text('{"a": {"start_id": 1, "reserved_count": 1}}')
         self.ok("registry", registry)
-        # The repository registry is still empty: formal content is refused until D5.
-        self.fails("registry", ROOT / "tools/card_ranges.json", message="D5")
         data, empty = self.content(self.root / "x", ranges={})
         self.fails("content-check", data, empty, message="D5")
         locked = body("install_locked")
