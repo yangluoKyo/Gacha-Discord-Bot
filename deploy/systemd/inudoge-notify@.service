@@ -1,0 +1,8 @@
+[Unit]
+Description=Notify administrators of failure in %i
+
+[Service]
+Type=oneshot
+# Skip transient failures while systemd is still restarting the main service.
+ExecCondition=/usr/bin/systemctl is-failed --quiet %i
+ExecStart=/opt/inudoge/deploy/notify.sh "Service failed" "%i"

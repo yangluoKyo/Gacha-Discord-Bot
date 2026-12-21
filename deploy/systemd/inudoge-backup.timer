@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily inudoge database backup
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=inudoge-backup.service
+
+[Install]
+WantedBy=timers.target
