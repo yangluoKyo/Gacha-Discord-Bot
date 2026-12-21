@@ -45,7 +45,7 @@ export function createLogger(write = line => console.log(line), secrets = []) {
   }
 
   function warn({ event, card_id, reason, size, limit }) {
-    if (event === 'inventory_edit_failed') {
+    if (event === 'inventory_edit_failed' || event === 'interaction_failed') {
       emit({ event });
       return;
     }
