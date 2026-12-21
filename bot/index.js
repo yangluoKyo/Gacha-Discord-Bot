@@ -4,6 +4,7 @@ import { handleInudoge } from './commands/inudoge.js';
 import { handleInventoryButton } from './components/inventoryPagination.js';
 import { COMMAND } from './config/constants.js';
 import { loadEnv } from './config/env.js';
+import { errorMessage } from './presentation/errorMessages.js';
 import { createEngineRunner } from './services/engineRunner.js';
 import { createLogger } from './services/logger.js';
 import { isAllowedGuild } from './services/permissionService.js';
@@ -27,8 +28,26 @@ function createDispatcher(env) {
     } catch {
       // Discord may reject an acknowledgement or reply. Never retry a draw.
       logger.warn({ event: 'interaction_failed' });
+      await sendFallback(interaction);
     }
   };
+}
+
+// After an acknowledgement, never leave the player waiting on an unexpected
+// failure. Send only the generic public prompt and never call the engine again.
+async function sendFallback(interaction) {
+  if (!interaction.deferred && !interaction.replied) return;
+  const content = errorMessage('INTERNAL_ERROR');
+  try {
+    if (interaction.isChatInputCommand()) {
+      await interaction.editReply({ content, embeds: [], components: [], attachments: [], files: [] });
+    } else {
+      // Keep the current inventory message, as for a failed page query.
+      await interaction.followUp({ content });
+    }
+  } catch {
+    // The interaction may have expired. The failure is already logged.
+  }
 }
 
 export async function startBot({

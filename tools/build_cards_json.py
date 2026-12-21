@@ -14,6 +14,7 @@ _REGISTRY = Path(__file__).resolve().with_name("card_ranges.json")
 _SERIES = re.compile(r"[a-z0-9_-]{1,32}")
 _RARITIES = ("N", "R", "SR", "SSR", "UR")
 MAX_CARD_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_CARD_TITLE_LENGTH = 256
 
 
 class CardRangeError(ValueError):
@@ -217,6 +218,10 @@ def _validate_cards(cards: list, bounds: tuple[int, int], used: set[str]) -> Non
             or Path(filename).stem != f"[{rarity}]{name}"
         ):
             raise ValueError(f"Invalid card fields: {number}")
+        # Discord.js counts the embed title "[RARITY] text" in UTF-16 code units.
+        title = f"[{rarity}] {card.get('display_name', name)}"
+        if len(title.encode("utf-16-le")) // 2 > MAX_CARD_TITLE_LENGTH:
+            raise ValueError(f"CARD_TITLE_TOO_LONG: {number} {filename}")
         normalized = normalize("NFC", name)
         if normalized in names:
             raise ValueError(f"Duplicate card name: {filename}")

@@ -204,6 +204,7 @@ npm run deploy-commands
 | `MAX_ENGINE_STDOUT_BYTES` | 1048576 | 单次标准输出上限，单位为字节 |
 | `MAX_ENGINE_STDERR_BYTES` | 262144 | 单次标准错误输出上限，单位为字节 |
 | `INVENTORY_PAGE_SIZE` | 1 | 首次打开背包和翻页时均固定查询一张卡片 |
+| `MAX_DIAGNOSTIC_BYTES` | 2048 | §9.2 诊断摘录的 UTF-8 字节上限 |
 
 - 进程限制、命令常量、分页常量与 §6.3 的颜色必须集中定义，禁止在各命令和组件中重复写入固定值。
 - 游戏参数禁止写入 Bot 常量，配置归属见《核心设计、日志与部署》§4.4。
@@ -457,7 +458,7 @@ function formatRateBp(bp) {
 抽卡、当日结果和背包共用 `presentation/cardMessage.js`。日期时间由 `presentation/formatters.js` 格式化。展示层只构建消息内容，交互确认和回复由对应命令或翻页组件负责。
 
 - 抽卡、当日结果和背包必须优先展示 `display_name`，字段缺省时使用 `name`。
-- 消息标题必须包含稀有度和展示名，系列取自 `series`。
+- 消息标题必须包含稀有度和展示名，系列取自 `series`。标题长度由生成工具按《SQL 与数据架构》§8.2 限制在 256 个字符以内，Bot 禁止截断或改写展示名。
 - 新抽卡成功时必须根据 `draw.is_new` 区分新卡与重复卡，并展示 `stats.total_draws`。
 
 | 展示位置 | 新卡示例 | 当天再次请求示例 |
@@ -756,6 +757,7 @@ async function editInventory(interaction, result, color, components) {
 - 错误码缺失或类型错误时必须按 §4.4 处理，禁止把格式错误的响应当成合法的未知错误码。
 - 进程或协议失败时禁止向玩家暴露原始 `stdout`、`stderr`、堆栈、路径、环境变量、配置或密钥。
 - §6.2 的卡图降级不是错误，不使用本表文案。玩家看到无图卡片和「卡图暂时无法显示，请联系管理员。」。
+- 交互已确认后发生未预期异常（例如 Discord 拒绝消息内容）时，`index.js` 必须公开发送「系统暂时无法完成操作，请稍后再试。」：命令用 `editReply()` 替换回复，翻页用 `followUp()` 并保留原消息。禁止因此重新调用引擎。确认本身失败时不再回复。
 
 <a id="bot-9-2"></a>
 
@@ -771,7 +773,7 @@ async function editInventory(interaction, result, color, components) {
 | 卡图降级 | 卡片编号、§6.2 的内部原因，`too_large` 时另记文件字节数和当次上限 |
 | 禁止记录 | `DISCORD_TOKEN`、`ADMIN_WEBHOOK_URL`、完整环境文件、密钥、未经处理的完整配置 |
 
-- 四类 Bot 调用错误以及 `DB_ERROR`、`INTERNAL_ERROR` 必须保留足够的内部诊断信息。
+- 四类 Bot 调用错误以及 `DB_ERROR`、`INTERNAL_ERROR` 必须保留足够的内部诊断信息。除 `ENGINE_BUSY`（未启动引擎）外，这些错误必须附带诊断摘录：取引擎失败响应的 `message` 与 `stderr`，屏蔽已知令牌、凭据赋值、URL 和绝对路径后，按 UTF-8 截断至 `MAX_DIAGNOSTIC_BYTES`。摘录只写日志，禁止发给玩家，其他错误码不记录摘录。
 - 未知错误码应当记录来源和错误码，禁止把原始响应整体写入日志。
 - 生产日志应当优先使用 `systemd journal`，日志管理见《核心设计、日志与部署》§7.1。
 
@@ -818,6 +820,7 @@ async function editInventory(interaction, result, color, components) {
 | 文案覆盖 | 对 §9.1 每个错误码及未知值逐项验证，退出码为 0 且 `ok` 为 `false` 时保留合法引擎错误 |
 | 无效请求 | `INVALID_USER_ID`、`INVALID_ARGUMENT` 均公开显示「系统暂时无法完成操作，请稍后再试。」 |
 | 安全展示 | 玩家提示不包含开发者消息、原始输出、内部路径、堆栈或密钥 |
+| 诊断摘录 | §9.2 的五类错误记录摘录，令牌、凭据赋值、URL 与绝对路径均被屏蔽，多字节内容截断后不超过 2048 字节且不留半个字符。成功、`ENGINE_BUSY` 和其他错误码不记录摘录 |
 
 <a id="bot-10-3"></a>
 
@@ -853,4 +856,5 @@ async function editInventory(interaction, result, color, components) {
 | 翻页成功 | 只编辑原消息，`attachments: []` 清除旧图，`files` 仅含新图，卡图地址、页脚和按钮同步更新 |
 | 翻页后为空 | 清空旧卡片、附件与按钮，只保留空结果提示 |
 | 翻页失败 | 查询失败或越界时保留原消息并公开提示，编辑失败时记录脱敏诊断，不新增背包消息 |
+| 未预期异常 | 确认后展示构建失败时，命令公开替换为兜底文案，翻页公开跟进且保留原消息，均不再调用引擎。兜底发送失败不影响后续交互 |
 | 长时间未操作与重启 | 消息仍可用时，清空内存集合并重启 Bot 后点击此前发送的按钮，仍能还原所有者和查询条件并正常编辑同一消息 |

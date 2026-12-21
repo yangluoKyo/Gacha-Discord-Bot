@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createLogger } from '../../bot/services/logger.js';
+import { createLogger, diagnosticExcerpt } from '../../bot/services/logger.js';
 import { parseEngineResponse } from '../../bot/services/engineProtocol.js';
 
 const token = 'fixture-token';
@@ -15,7 +15,8 @@ const privateData = {
 function capture() {
   const entries = [];
   const logger = createLogger(line => {
-    assert.doesNotMatch(line, /fixture|DISCORD_TOKEN|ADMIN_WEBHOOK_URL|secret|raw |private|\n/);
+    // Variable names may appear in a redacted excerpt. Values never do.
+    assert.doesNotMatch(line, /fixture|secret|raw |private|\n/);
     const { timestamp, ...fields } = JSON.parse(line);
     assert.equal(new Date(timestamp).toISOString(), timestamp);
     entries.push(fields);
@@ -37,7 +38,10 @@ test('AC6 log only request metadata on success, summarize all four Bot failures'
     const error = { ...request, ok: false, source: 'bot', error_code };
     if (reason) error.reason = reason;
     if (error_code === 'ENGINE_PROCESS_ERROR') error.exit_code = 2;
-    logger.request({ ...error, ...privateData });
+    // Excerpts of message and stderr are covered by the B§9.2 test below.
+    const { message, stderr, ...unlogged } = privateData;
+    assert.ok(message && stderr);
+    logger.request({ ...error, ...unlogged });
     assert.deepEqual(entries.shift(), { ...error, diagnostic });
   }
 });
@@ -52,8 +56,45 @@ test('AC6 engine errors retain source, code and available exit status without ra
     parseEngineResponse(JSON.stringify(response), 'draw', { logger });
     const { duration_ms, ...entry } = entries.shift();
     assert.ok(duration_ms >= 0);
-    assert.deepEqual(entry, { action: 'draw', ok: false, error_code, source: 'engine', exit_code: 0, diagnostic });
+    const expected = { action: 'draw', ok: false, error_code, source: 'engine', exit_code: 0, diagnostic };
+    if (error_code !== 'NEW_CODE') {
+      expected.detail = 'DISCORD_TOKEN=[redacted]\nADMIN_WEBHOOK_URL=[redacted]';
+    }
+    assert.deepEqual(entry, expected);
   }
+});
+
+test('AC6 B§9.2 excerpts only for diagnosable failures, redacted and capped at 2048 bytes', () => {
+  const { entries, logger } = capture();
+  const message = 'open /var/lib/inudoge/db/inudoge.db failed';
+  const stderr = Buffer.from(
+    'at C:\\Users\\dev\\engine.cpp:12 \\\\host\\share see https://example.invalid/x ' +
+    'api_key: abc123 password=hunter2 ' + token + '\u0007'
+  );
+  const expected = 'open [path] failed\nat [path] [path] see [url] ' +
+    'api_key: [redacted] password=[redacted] [redacted]';
+  for (const error_code of [
+    'ENGINE_TIMEOUT', 'ENGINE_PROCESS_ERROR', 'ENGINE_PROTOCOL_ERROR', 'DB_ERROR', 'INTERNAL_ERROR',
+  ]) {
+    logger.request({ action: 'draw', ok: false, error_code, message, stderr });
+    assert.equal(entries.shift().detail, expected);
+  }
+  for (const error_code of ['ENGINE_BUSY', 'ALREADY_DREW_TODAY', 'CONFIG_ERROR', 'NEW_CODE']) {
+    logger.request({ action: 'draw', ok: false, error_code, message, stderr });
+    assert.ok(!('detail' in entries.shift()));
+  }
+  logger.request({ action: 'draw', ok: true, message, stderr });
+  assert.ok(!('detail' in entries.shift()));
+  logger.request({ action: 'draw', ok: false, error_code: 'DB_ERROR', message: '  ', stderr: Buffer.alloc(0) });
+  assert.ok(!('detail' in entries.shift()));
+
+  for (const text of ['a'.repeat(4000), '星'.repeat(1000), '🐕'.repeat(1000)]) {
+    const detail = diagnosticExcerpt([text]);
+    assert.ok(Buffer.byteLength(detail) <= 2048);
+    assert.ok(detail.endsWith('…'));
+    assert.doesNotMatch(detail, /\uFFFD/);
+  }
+  assert.equal(diagnosticExcerpt(['x'.repeat(2048)]), 'x'.repeat(2048));
 });
 
 test('AC6 malformed JSON, injected fields and credentials stay out of diagnostic logs', () => {
