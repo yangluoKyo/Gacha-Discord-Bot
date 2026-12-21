@@ -18,6 +18,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 BACKUP = (DEPLOY / "backup.sh").read_text(encoding="utf-8")
@@ -143,7 +144,7 @@ class BackupTest(unittest.TestCase):
                      'as_inudoge sqlite3 -bail "file:$DB_PATH?mode=rw" ".backup \'$snapshot\'"',
                      "as_inudoge sqlite3 -bail \"$snapshot\" 'PRAGMA quick_check;'", "== ok",
                      'mv -- "$snapshot" "$raw"', 'chown root:root -- "$raw"',
-                     'backup_tool seal-db "$raw" "$BACKUP_DIR/db"', "status=0",
+                     'backup_tool seal-db "$raw" "$BACKUP_DIR/db" "${1:-extra}"', "status=0",
                      'rm -f -- "$snapshot" "$snapshot-wal" "$snapshot-shm" "$raw"',
                      "(( status == 0 )) ||", "return 1",
                      'backup_tool prune db "$BACKUP_DIR/db" "$name"', 'printf \'%s\\n\' "$name"')
@@ -171,7 +172,7 @@ class BackupTest(unittest.TestCase):
 
         backups = self.root / "backups"
         backups.mkdir()
-        name = self.ok("seal-db", raw, backups)
+        name = self.ok("seal-db", raw, backups, "daily")
         self.assertRegex(name, r"^inudoge-db-\d{8}T\d{6}Z\.sqlite\.gz$")
         self.assertEqual(sorted(p.name for p in backups.iterdir()), [name, name + ".sha256"])
         subprocess.run(["sha256sum", "--quiet", "-c", name + ".sha256"], cwd=backups, check=True)
@@ -258,6 +259,28 @@ class BackupTest(unittest.TestCase):
 
     # ---- retention ------------------------------------------------------
 
+    def test_interruption_at_content_commit(self):
+        ns = {}
+        exec(TOOL.split("\ntry:\n    main(")[0], ns)
+        data = self.data_tree(self.root / "state")
+        link = os.link
+        for published in (False, True):
+            directory = self.root / str(published)
+            directory.mkdir()
+
+            def interrupt(src, dst):
+                if dst.suffix != ".sha256":
+                    return link(src, dst)
+                self.assertEqual(ns["committed"]("content", directory), [])
+                if published:
+                    link(src, dst)
+                raise OSError("interrupted at checksum publication")
+
+            with patch.object(os, "link", side_effect=interrupt):
+                with self.assertRaisesRegex(OSError, "checksum publication"):
+                    ns["seal_content"](data, directory)
+            self.assertEqual(len(ns["committed"]("content", directory)), int(published))
+
     def test_database_retention(self):
         backups = self.root / "db"
         backups.mkdir()
@@ -265,6 +288,7 @@ class BackupTest(unittest.TestCase):
         for day in range(1, 32):
             names[day] = self.pair(backups, "db", f"202612{day:02d}T090000Z")
         update = self.pair(backups, "db", "20261230T120000Z")  # pre-update snapshot
+        (backups / (update + ".extra")).touch()
         # Unverified files never count and are never cleaned up.
         orphan = backups / "inudoge-db-20261115T090000Z.sqlite.gz"
         orphan.write_bytes(gzip.compress(b"SQLite format 3\0"))
@@ -281,7 +305,7 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(len(list(backups.glob("*.sha256"))), 34)
         self.ok("prune", "db", backups, names[31])
         # Newest seven plus the earliest of each of the latest four ISO weeks.
-        keep = {names[d] for d in (31, 30, 29, 28, 27, 26, 21, 14, 7)} | {update}
+        keep = {names[d] for d in (31, 30, 29, 28, 27, 26, 25, 21, 14, 7)}
         remaining = {p.name for p in backups.iterdir()}
         expected = (keep | {n + ".sha256" for n in keep}
                     | {orphan.name, stray.name, corrupt, corrupt + ".sha256", partial.name,
@@ -292,6 +316,17 @@ class BackupTest(unittest.TestCase):
         # A just-created snapshot is kept even if older names sort after it.
         self.ok("prune", "db", backups, names[7])
         self.assertIn(names[7], {p.name for p in backups.iterdir()})
+
+    def test_extra_snapshots_preserve_daily_history(self):
+        db = self.root / "db"
+        db.mkdir()
+        daily = [self.pair(db, "db", f"202612{day}T000000Z") for day in range(15, 22)]
+        for hour in range(1, 8):
+            new = self.pair(db, "db", f"20261221T{hour:02}0000Z")
+            (db / (new + ".extra")).touch()
+            self.ok("prune", "db", db, new)
+            self.assertEqual({p.name for p in db.glob("*.gz")}, set(daily + [new]))
+        self.assertEqual(len(list(db.glob("*.extra"))), 1)
 
     def test_iso_week_boundary(self):
         backups = self.root / "db"
@@ -386,7 +421,7 @@ class BackupTest(unittest.TestCase):
         self.ordered(restore, 'backup_tool verify db "$db_archive"', "return 1",
                      'backup_tool verify content "$content_archive"', "return 1",
                      'backup_tool latest content "$BACKUP_DIR/content"',
-                     '! ${content_archive##*/} < $latest', "return 1",
+                     '${content_archive##*/} > $latest', "return 1",
                      'stat -c %d -- "$STAGING_DIR"', '"$(stat -c %d -- "$STATE_DIR")"',
                      "draws recorded after this snapshot are lost",
                      # Step 1
@@ -403,13 +438,12 @@ class BackupTest(unittest.TestCase):
                      'chown inudoge:inudoge -- "${DB_PATH%/*}" "$DB_PATH"',
                      # Steps 6-7
                      "as_inudoge sqlite3 -bail \"$DB_PATH\" 'PRAGMA quick_check;'", "== ok",
-                     "run_engine health production", 'touch -- "$READY_MARKER"',
                      "if (( no_start ))", "return 0",
+                     "run_engine health production", 'touch -- "$READY_MARKER"',
                      "systemctl start inudoge.service && final_health",
                      # Step 8
-                     'systemctl start "${TIMERS[@]}"', 'systemctl is-enabled --quiet "${TIMERS[@]}"',
-                     'systemctl is-active --quiet "${TIMERS[@]}"')
-        self.assertEqual(SHELL.count("restore_failed '"), 9)
+                     "resume_timers", "restore_failed 'timers are not running'")
+        self.assertEqual(SHELL.count("restore_failed '"), 11)
         self.ordered(body("restore_failed"), "systemctl stop inudoge.service",
                      'rm -f -- "$READY_MARKER"', "ops_error")
         self.ordered(body("restore_content"), 'backup_tool extract "$archive" "$scene"',
@@ -421,6 +455,72 @@ class BackupTest(unittest.TestCase):
         # Restore creates no content version and never touches the publication copy.
         self.assertNotIn("seal-content", restore + body("restore_content"))
         self.assertNotIn("content_fingerprint", restore + body("restore_content"))
+
+    def test_restore_orchestration(self):
+        # Run the actual restore functions and archive tool on disposable trees.
+        # Replace only identity, service and engine boundaries.
+        funcs = BACKUP.split("# backup_tool verify", 1)[1].split("backup_tool() {", 1)[1]
+        funcs = "backup_tool() {" + funcs.split("\nusage() {")[0]
+        stubs = r"""
+set -o pipefail
+STATE_DIR=$PWD STAGING_DIR=$PWD/staging DATA_DIR=$PWD/data
+BACKUP_DIR=$PWD/backups DB_PATH=$PWD/db/live READY_MARKER=$PWD/content-ready
+TIMERS=(backup.timer check.timer)
+as_inudoge(){ "$@"; }
+systemctl(){ echo "$*" >> calls; [[ $1 != is-active ]]; }
+check_runtime_permissions(){ test -d "${1:-$DATA_DIR}"; }
+chown(){ :; }
+ops_error(){ echo "$*" >&2; return 1; }
+run_engine(){ echo health >> calls; }
+final_health(){ echo final >> calls; }
+resume_timers(){ echo timers >> calls; }
+restore_backup "$@"
+"""
+        for case in ("damaged", "missing", "blocked", "nested", "isolated", "intact"):
+            state = self.root / case
+            data = self.data_tree(state)
+            (state / "staging/data").mkdir(parents=True)
+            (state / "staging/data.base").write_text("keep")
+            (state / "db").mkdir()
+            for ext in ("", "-wal", "-shm"):
+                (state / ("db/live" + ext)).write_text("old")
+            db = state / "backups/db"
+            content = state / "backups/content"
+            for folder in db, content:
+                folder.mkdir(parents=True)
+            raw = state / "raw"
+            with sqlite3.connect(raw) as connection:
+                connection.execute("CREATE TABLE example(id INTEGER)")
+            connection.close()
+            snap = db / self.ok("seal-db", raw, db)
+            archive = ""
+            if case in ("damaged", "missing", "isolated"):
+                if case == "isolated":
+                    content = state / "backups/uncommitted"
+                    content.mkdir()
+                archive = str(content / self.ok("seal-content", data, content))
+                shutil.rmtree(data if case == "missing" else data / "cards/retired")
+            elif case != "blocked":
+                (state / "content-ready").touch()
+            proc = subprocess.run(["bash", "-c", funcs + stubs, "bash",
+                                   str(int(case == "nested")), str(snap), archive],
+                                  cwd=state, capture_output=True, text=True, timeout=15,
+                                  env={"PATH": "/usr/bin:/bin"})
+            self.assertEqual((state / "staging/data.base").read_text(), "keep")
+            if case in ("blocked", "isolated"):
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertFalse((state / "calls").exists())
+                continue
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue((data / "cards/retired/cards.json").exists())
+            self.assertEqual((state / "db/live").read_bytes(), raw.read_bytes())
+            scene = Path(proc.stdout.strip())
+            for ext in ("", "-wal", "-shm"):
+                self.assertEqual((scene / ("db/live" + ext)).read_text(), "old")
+            self.assertEqual((state / "content-ready").exists(), case != "nested")
+            calls = (state / "calls").read_text()
+            self.assertEqual("health" in calls, case != "nested")
+            self.assertEqual("start inudoge.service" in calls, case != "nested")
 
     def test_both_restore_paths(self):
         # Content path: archive, unpack into a fresh directory, swap, identical tree.

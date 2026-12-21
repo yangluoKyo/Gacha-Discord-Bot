@@ -20,8 +20,6 @@ CANDIDATE=$STAGING_DIR/data
 BASELINE=$STAGING_DIR/data.base
 FAILED_DIR=$STAGING_DIR/data.failed
 PREV_DIR=$STATE_DIR/data.prev
-# Archives of a failed step 6 are moved here, out of every restore selection.
-UNCOMMITTED_DIR=$BACKUP_DIR/uncommitted
 PUBLISH_FAILED=3
 PUBLISH_CANCELLED=4
 stage=start
@@ -108,7 +106,10 @@ def side(data):
         raise Invalid(f"issued series record does not match manifests: {names}")
     identities = {}
     for name in sorted(found, key=str.encode):
-        manifest = load(cards / name / "cards.json")
+        try:
+            manifest = load(cards / name / "cards.json")
+        except (OSError, ValueError, RecursionError) as error:
+            raise Invalid(f"{name}/cards.json: {type(error).__name__}") from None
         entries = manifest.get("cards") if isinstance(manifest, dict) else None
         if not isinstance(entries, list) or manifest.get("series") != name:
             raise Invalid(f"{name}/cards.json")
@@ -122,7 +123,7 @@ def side(data):
                     or not isinstance(rarity, str)):
                 raise Invalid(f"{name}/{card_id}")
             if card_id in identities:
-                raise Invalid(f"duplicate id {card_id}")
+                raise Invalid(f"duplicate id {card_id}: {identities[card_id][0]}/{card_id}, {name}/{card_id}")
             identities[card_id] = (name, image, rarity)
     return set(series), identities
 
@@ -254,14 +255,22 @@ archive_names() {
         LC_ALL=C sort
 }
 
-# Move archives that appeared during a failed step 6 out of backups/content.
-isolate_archives() {
-    local before=$1 name
-    install -d -o root -g root -m 0700 -- "$UNCOMMITTED_DIR" || return 1
+# A new checksum may already have been published when a child is interrupted.
+# Never withdraw a committed version or rely on a failed listing.
+no_new_commit() {
+    local before=$1 after changes name scene
+    after=$(archive_names) || return 1
+    changes=$(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after")) || return 1
     while IFS= read -r name; do
-        [[ -n $name && ! -e $UNCOMMITTED_DIR/$name ]] &&
-            mv -- "$BACKUP_DIR/content/$name" "$UNCOMMITTED_DIR/" || return 1
-    done < <(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(archive_names))
+        [[ -n $name ]] || continue
+        [[ $name != *.sha256 && $name =~ ^inudoge-content-[0-9]{8}T[0-9]{6}Z\.tar\.gz$ ]] ||
+            return 1
+    done <<<"$changes"
+    [[ -n $changes ]] || return 0
+    scene=$(mktemp -d "$BACKUP_DIR/uncommitted-XXXXXXXX") || return 1
+    while IFS= read -r name; do
+        mv -T -- "$BACKUP_DIR/content/$name" "$scene/$name" || return 1
+    done <<<"$changes"
 }
 
 # Before the commit point: confirm the stop, undo the moves that actually
@@ -311,20 +320,36 @@ after_commit_failure() {
     fail "$1; committed content kept, service $(service_state)"
 }
 
-# Interruption before the stop changes nothing. Later, never guess a withdrawal.
+# A signal can arrive between mv and the shell assignment. Reconcile the
+# actual directories only while we know the archive command has not begun.
 switch_interrupted() {
     trap '' INT TERM HUP
-    if (( stopping )); then
-        hold "interrupted at $stage"
-    else
+    if (( ! stopping )); then
         fail 'interrupted before the service was stopped; nothing changed'
+    elif [[ $stage == switch || $stage == 'production health' ]] &&
+         require_publication_lock && require_operations_lock &&
+         [[ ! -e $READY_MARKER && ! -L $DATA_DIR && ! -L $PREV_DIR && ! -L $CANDIDATE ]]; then
+        if [[ -d $PREV_DIR && ! -e $DATA_DIR && -d $CANDIDATE ]]; then
+            moved=1
+            withdraw 'interrupted after moving previous content'
+        elif [[ -d $PREV_DIR && -d $DATA_DIR && ! -e $CANDIDATE ]]; then
+            moved=2
+            withdraw 'interrupted before archive'
+        elif [[ -d $DATA_DIR && -d $CANDIDATE && ! -e $PREV_DIR ]]; then
+            moved=0
+            withdraw 'interrupted before moving content'
+        else
+            hold 'interrupted with uncertain directory state'
+        fi
+    else
+        hold "interrupted at $stage"
     fi
     exit "$PUBLISH_FAILED"
 }
 
 # Steps 4-8 hold the operations lock again inside the publication lock.
 switch_locked() {
-    local base current before name
+    local base current before name archive_interrupted=0
     trap switch_interrupted INT TERM HUP
 
     # Step 4. Only an unchanged production since step 1 may be replaced.
@@ -372,16 +397,23 @@ switch_locked() {
     stage='production health'
     check_runtime_permissions && run_engine health production >/dev/null ||
         { withdraw 'production health failed'; return "$PUBLISH_FAILED"; }
+    # Wait for the child to settle before deciding whether it published a pair.
+    trap 'archive_interrupted=1' INT TERM HUP
     stage='archive content'
     before=$(archive_names) ||
         { withdraw 'cannot list content versions'; return "$PUBLISH_FAILED"; }
+    (( ! archive_interrupted )) ||
+        { withdraw 'interrupted before archive'; return "$PUBLISH_FAILED"; }
     if ! name=$("$APP_DIR/deploy/backup.sh" content); then
-        isolate_archives "$before" ||
-            { hold 'content archive failed and could not be isolated'; return "$PUBLISH_FAILED"; }
+        no_new_commit "$before" ||
+            { hold 'content commit uncertain; preserve archive'; return "$PUBLISH_FAILED"; }
         withdraw 'content archive failed'
         return "$PUBLISH_FAILED"
     fi
     committed=1
+    trap switch_interrupted INT TERM HUP
+    (( ! archive_interrupted )) ||
+        { hold 'interrupted after content commit'; return "$PUBLISH_FAILED"; }
     # The baseline belongs to the candidate that is now production.
     rm -f -- "$BASELINE"
 

@@ -307,7 +307,7 @@ class PublishTest(unittest.TestCase):
         rejected(move_series, "card changed or removed: dragonmaid/1001")
         # A new card reusing an original id elsewhere is a duplicate.
         rejected(lambda d: self.add_series(d, "frieren", [("1001", "[R]a.png", "R")]),
-                 "candidate: duplicate id 1001")
+                 "candidate: duplicate id 1001", "dragonmaid/1001", "frieren/1001")
 
     def test_issued_record_on_both_sides(self):
         # Each side is checked alone, with no first-install exception (C§6.6, S§7.3).
@@ -349,7 +349,7 @@ class PublishTest(unittest.TestCase):
                 broken(side, lambda d: (d / record).write_text(
                     '{"series": ["dragonmaid", "retired"], "series": []}'), "duplicate key")
                 broken(side, lambda d: (d / "cards/retired/cards.json").unlink(),
-                       "FileNotFoundError")
+                       "retired/cards.json: FileNotFoundError")
                 broken(side, lambda d: (d / "cards/stray.txt").write_text("x"), "cards/stray.txt")
                 broken(side, lambda d: self.write(d / "cards/retired/cards.json",
                                                    {"series": "other", "cards": []}),
@@ -461,24 +461,27 @@ class PublishTest(unittest.TestCase):
                      "scene kept")
 
     def test_uncommitted_archive_isolated(self):
-        switch = body("switch_locked")
-        self.ordered(switch, "before=$(archive_names)",
+        self.ordered(body("switch_locked"), "before=$(archive_names)",
                      'if ! name=$("$APP_DIR/deploy/backup.sh" content); then',
-                     'isolate_archives "$before"',
-                     "hold 'content archive failed and could not be isolated'",
+                     'no_new_commit "$before"', "hold 'content commit uncertain",
                      "withdraw 'content archive failed'", "committed=1")
-        self.ordered(body("isolate_archives"),
-                     'install -d -o root -g root -m 0700 -- "$UNCOMMITTED_DIR"',
-                     'mv -- "$BACKUP_DIR/content/$name" "$UNCOMMITTED_DIR/"',
-                     'LC_ALL=C comm -13 <(printf \'%s\\n\' "$before") <(archive_names)')
-        self.ordered(body("archive_names"), "find \"$BACKUP_DIR/content\" -maxdepth 1 "
-                     "-name 'inudoge-content-*'", "LC_ALL=C sort")
-        # backup.sh selects only names matching its pattern inside backups/content,
-        # so the isolation directory takes no part in restore or USB copies.
-        backup = (DEPLOY / "backup.sh").read_text(encoding="utf-8")
-        self.assertIn('r"inudoge-content-(\\d{8}T\\d{6}Z)\\.tar\\.gz"', backup)
-        self.assertIn("for path in Path(directory).iterdir():", backup)
-        self.assertRegex(SHELL, r"UNCOMMITTED_DIR=\$BACKUP_DIR/uncommitted\n")
+        self.ordered(body("no_new_commit"), "after=$(archive_names) || return 1",
+                     "comm -13", "|| return 1", "*.sha256")
+        for command, expected in (("true", 0), ("echo archive.sha256", 1),
+                                  ("return 1", 1)):
+            result = subprocess.run(["bash", "-c", 'source "$1"; archive_names(){ ' +
+                                     command + '; }; no_new_commit ""', "bash",
+                                     str(DEPLOY / "publish.sh")], cwd=self.root)
+            self.assertEqual(result.returncode, expected)
+        content = self.root / "content"
+        content.mkdir()
+        orphan = content / "inudoge-content-20261221T010000Z.tar.gz"
+        orphan.write_bytes(b"incomplete")
+        subprocess.run(["bash", "-c", 'source "$1"; BACKUP_DIR=$PWD; no_new_commit ""',
+                        "bash", str(DEPLOY / "publish.sh")], cwd=self.root, check=True)
+        self.assertFalse(orphan.exists())
+        self.assertEqual(list(self.root.glob("uncommitted-*/" + orphan.name))[0].read_bytes(),
+                         b"incomplete")
 
     def test_after_commit(self):
         switch = body("switch_locked")
@@ -492,17 +495,67 @@ class PublishTest(unittest.TestCase):
         self.assertNotRegex(commit, r"mv |PREV_DIR|backup\.sh|restore")
 
     def test_interruption(self):
-        self.ordered(body("switch_interrupted"), "trap '' INT TERM HUP", "if (( stopping )); then",
-                     'hold "interrupted at $stage"',
-                     "fail 'interrupted before the service was stopped; nothing changed'",
-                     'exit "$PUBLISH_FAILED"')
-        self.assertNotIn("withdraw", body("switch_interrupted"))
+        for dirs, stage, expected in (
+            (["data", "candidate"], "switch", "withdraw-0"),
+            (["prev", "candidate"], "switch", "withdraw-1"),
+            (["prev", "data"], "switch", "withdraw-2"),
+            (["prev", "data"], "archive content", "hold"),
+            (["prev"], "switch", "hold"),
+        ):
+            with tempfile.TemporaryDirectory() as scene:
+                for name in dirs:
+                    (Path(scene) / name).mkdir()
+                result = subprocess.run(["bash", "-c", """
+source "$1"
+DATA_DIR=data PREV_DIR=prev CANDIDATE=candidate READY_MARKER=marker
+stopping=1 stage=$2
+require_publication_lock(){ :; }
+require_operations_lock(){ :; }
+withdraw(){ echo withdraw-$moved; }
+hold(){ echo hold; }
+switch_interrupted
+""", "bash", str(DEPLOY / "publish.sh"), stage], cwd=scene, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 3)
+                self.assertEqual(result.stdout.strip(), expected)
         self.assertIn("trap switch_interrupted INT TERM HUP", body("switch_locked"))
         session = body("publish_session")
         self.ordered(session, "trap ':' INT TERM HUP", 'trap \'exit "$PUBLISH_CANCELLED"\' '
                      "INT TERM HUP", "read -r answer", "trap ':' INT TERM HUP")
         self.ordered(body("main"), "trap ':' INT TERM HUP", "with_publication_lock",
                      '"$PUBLISH_CANCELLED")', "staging/data and data.base kept")
+
+    def test_signal_during_archive(self):
+        for committed in (False, True):
+            root = self.root / str(committed)
+            for folder in ("data", "candidate", "deploy", "backups/content"):
+                (root / folder).mkdir(parents=True)
+            (root / "data/old").touch()
+            (root / "candidate/new").touch()
+            (root / "ready").touch()
+            backup = root / "deploy/backup.sh"
+            backup.write_text('#!/bin/bash\nkill -TERM "$PUBLISH_PID"\nexit ' +
+                              ("0" if committed else "1") + "\n")
+            backup.chmod(0o755)
+            (root / "deploy/notify.sh").symlink_to("/bin/true")
+            result = subprocess.run(["bash", "-c", """
+source "$1" || exit 90
+export PUBLISH_PID=$BASHPID
+APP_DIR=$PWD DATA_DIR=data CANDIDATE=candidate BASELINE=base PREV_DIR=prev
+STAGING_DIR=$PWD BACKUP_DIR=$PWD/backups READY_MARKER=ready FAILED_DIR=failed
+systemctl(){ [[ $1 != is-active ]]; }
+require_operations_lock(){ :; }
+require_publication_lock(){ :; }
+publish_tool(){ echo baseline; }
+content_fingerprint(){ echo baseline; }
+check_runtime_permissions(){ :; }
+run_engine(){ :; }
+switch_locked
+""", "bash", str(DEPLOY / "publish.sh")], cwd=root, capture_output=True, text=True,
+                                    env={"PATH": "/usr/bin:/bin"}, timeout=10)
+            self.assertEqual(result.returncode, 3, result.stderr)
+            self.assertTrue((root / ("data/new" if committed else "data/old")).exists())
+            self.assertTrue((root / ("prev/old" if committed else "failed/new")).exists())
+            self.assertEqual((root / "ready").exists(), not committed)
 
     def test_notifications(self):
         self.ordered(body("fail"), 'ops_error "publish failed at $stage: $1"',

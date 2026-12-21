@@ -36,6 +36,7 @@ import shutil
 import stat
 import sys
 import tarfile
+import tempfile
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -146,10 +147,14 @@ def committed(kind, directory):
     return sorted(found)
 
 
-def kept(kind, found):
+def kept(kind, found, directory):
     names = [name for _, name in found]
     if kind == "content":
         return set(names[-3:])
+    # Legacy snapshots have no extra marker. Preserve their daily eligibility.
+    found = [(when, name) for when, name in found
+             if not (directory / (name + ".extra")).exists()]
+    names = [name for _, name in found]
     weeks = {}
     for when, name in found:  # Ascending, so the first per ISO week is the earliest.
         weeks.setdefault(when.isocalendar()[:2], name)
@@ -164,40 +169,48 @@ def sync_dir(directory):
         os.close(fd)
 
 
-def seal(kind, directory, write):
-    """Write, checksum and verify a new pair. Only then do the final names exist."""
+def seal(kind, directory, write, extra=False):
+    """Publish the checksum last. Only a verified pair can be selected."""
     directory = Path(directory)
     name = NAMES[kind].format(datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
-    final, record = directory / name, directory / (name + ".sha256")
-    partial, partial_record = directory / f".{name}.partial", directory / f".{name}.sha256.partial"
-    linked = []
-    try:
-        with open(partial, "xb") as stream:
+    final = directory / name
+    record = directory / (name + ".sha256")
+    marker = directory / (name + ".extra")
+    with tempfile.TemporaryDirectory(dir=directory, prefix=".pending-") as tmp:
+        partial = Path(tmp) / name
+        checksum = Path(tmp) / record.name
+        with partial.open("xb") as stream:
             write(stream)
             stream.flush()
             os.fsync(stream.fileno())
-        with open(partial_record, "x", encoding="ascii") as stream:
+        with checksum.open("x", encoding="ascii") as stream:
             stream.write(f"{digest(partial)}  {name}\n")
             stream.flush()
             os.fsync(stream.fileno())
-        for source, target in ((partial, final), (partial_record, record)):
-            os.link(source, target)  # Never overwrite an existing archive.
-            linked.append(target)
-        verify(kind, final)
+        verify(kind, partial)
+        if any(os.path.lexists(p) for p in (final, record, marker)):
+            raise Invalid(name)
+        os.link(partial, final)
+        try:
+            if extra:
+                marker.touch(exist_ok=False)
+            sync_dir(directory)
+            os.link(checksum, record)
+        except BaseException:
+            if not record.exists():
+                final.unlink(missing_ok=True)
+                marker.unlink(missing_ok=True)
+            raise
         sync_dir(directory)
-        linked.clear()
-        return name
-    finally:
-        for path in (*linked, partial, partial_record):
-            path.unlink(missing_ok=True)
+    return name
 
 
-def seal_db(raw, directory):
+def seal_db(raw, directory, schedule="extra"):
     def write(stream):
         with open(raw, "rb") as source, gzip.GzipFile(fileobj=stream, mode="wb", mtime=0,
                                                       filename="") as target:
             shutil.copyfileobj(source, target, 1 << 20)
-    return seal("db", directory, write)
+    return seal("db", directory, write, extra=schedule != "daily")
 
 
 def seal_content(data, directory):
@@ -248,11 +261,13 @@ def main(command, *args):
         found = committed(kind, directory)
         if new not in {name for _, name in found}:
             raise Invalid(new)
-        keep = kept(kind, found) | {new}
+        keep = kept(kind, found, Path(directory)) | {new}
         for _, name in found:
             if name not in keep:
                 (Path(directory) / name).unlink()
                 (Path(directory) / (name + ".sha256")).unlink()
+                if kind == "db":
+                    (Path(directory) / (name + ".extra")).unlink(missing_ok=True)
                 print(name)
     elif command == "seal-db":
         print(seal_db(*args))
@@ -295,7 +310,7 @@ snapshot_db() {
     if as_inudoge sqlite3 -bail "file:$DB_PATH?mode=rw" ".backup '$snapshot'" &&
         [[ $(as_inudoge sqlite3 -bail "$snapshot" 'PRAGMA quick_check;') == ok ]] &&
         mv -- "$snapshot" "$raw" && chown root:root -- "$raw" &&
-        name=$(backup_tool seal-db "$raw" "$BACKUP_DIR/db"); then
+        name=$(backup_tool seal-db "$raw" "$BACKUP_DIR/db" "${1:-extra}"); then
         status=0
     fi
     # Temporary files of this run only. A failed run never leaves a backup behind.
@@ -354,7 +369,7 @@ copy_to_usb() {
 
 # After the service stops, any failure keeps it stopped and blocked from starting.
 restore_failed() {
-    systemctl stop inudoge.service
+    systemctl stop inudoge.service "${TIMERS[@]}"
     rm -f -- "$READY_MARKER"
     ops_error "restore failed: $1; service stopped, timers paused, scene kept in $2"
 }
@@ -383,10 +398,26 @@ restore_backup() {
     if [[ -n $content_archive ]]; then
         backup_tool verify content "$content_archive" ||
             { ops_error 'content version verification failed'; return 1; }
-        # Never restore content older than the newest committed local version.
-        latest=$(backup_tool latest content "$BACKUP_DIR/content") || latest=
-        [[ -z $latest || ! ${content_archive##*/} < $latest ]] ||
+        # Only the committed local directory is eligible inside STATE_DIR.
+        # An administrator may also supply a verified off-device pair.
+        if [[ $content_archive == "$STATE_DIR/"* &&
+              ${content_archive%/*} != "$BACKUP_DIR/content" ]]; then
+            ops_error 'content version outside committed directory'
+            return 1
+        fi
+        latest=$(backup_tool latest content "$BACKUP_DIR/content") || {
+            # An empty repository is legitimate after a disk replacement.
+            [[ -d $BACKUP_DIR/content ]] && latest=$(find "$BACKUP_DIR/content" -maxdepth 1 \
+                -name 'inudoge-content-*' -print -quit) && [[ -z $latest ]] ||
+                { ops_error 'cannot establish latest content'; return 1; }
+        }
+        [[ -z $latest || ${content_archive##*/} > $latest ]] ||
+            { [[ ${content_archive##*/} == "$latest" ]] &&
+              cmp -s -- "$content_archive" "$BACKUP_DIR/content/$latest"; } ||
             { ops_error 'content version is not the newest committed version'; return 1; }
+    elif [[ ! -f $READY_MARKER || -L $READY_MARKER ]]; then
+        ops_error 'content not cleared for database-only restore'
+        return 1
     fi
     [[ -d $STAGING_DIR && ! -L $STAGING_DIR &&
        $(stat -c %d -- "$STAGING_DIR") == "$(stat -c %d -- "$STATE_DIR")" ]] ||
@@ -399,8 +430,7 @@ restore_backup() {
         systemctl stop inudoge.service "${TIMERS[@]}" &&
         ! systemctl is-active --quiet inudoge.service ||
         { restore_failed 'cannot stop service' 'none'; return 1; }
-    scene=$(mktemp -d "$STAGING_DIR/restore-XXXXXXXX") && chmod 0755 -- "$scene" &&
-        mkdir -m 0700 -- "$scene/db" ||
+    scene=$(mktemp -d "$STAGING_DIR/restore-XXXXXXXX") && chmod 0755 -- "$scene" ||
         { restore_failed 'cannot create restore directory' 'none'; return 1; }
 
     # Step 3. Without a content archive the production data/ stays as it is.
@@ -409,6 +439,8 @@ restore_backup() {
             { restore_failed 'content restore failed' "$scene"; return 1; }
     fi
 
+    mkdir -m 0700 -- "$scene/db" ||
+        { restore_failed 'cannot create database scene' "$scene"; return 1; }
     # Steps 4-5. root opens the archive, the runtime account writes db/.
     tmp=$(as_inudoge mktemp "${DB_PATH%/*}/restore.XXXXXXXX") &&
         as_inudoge /bin/sh -c 'exec gzip -dc > "$1"' sh "$tmp" < "$db_archive" ||
@@ -425,20 +457,19 @@ restore_backup() {
     # Steps 6-7.
     [[ $(as_inudoge sqlite3 -bail "$DB_PATH" 'PRAGMA quick_check;') == ok ]] ||
         { restore_failed 'quick_check failed' "$scene"; return 1; }
-    run_engine health production >/dev/null && touch -- "$READY_MARKER" ||
-        { restore_failed 'health check failed' "$scene"; return 1; }
-    # A program rollback registers commands, starts and resumes timers itself (C§8.8).
+    # The caller must register the restored commands before step 7.
     if (( no_start )); then
         printf '%s\n' "$scene"
         return 0
     fi
+    check_runtime_permissions && run_engine health production >/dev/null && touch -- "$READY_MARKER" ||
+        { restore_failed 'health check failed' "$scene"; return 1; }
     systemctl start inudoge.service && final_health >/dev/null ||
         { restore_failed 'service start or final health failed' "$scene"; return 1; }
 
     # Step 8.
-    systemctl start "${TIMERS[@]}" && systemctl is-enabled --quiet "${TIMERS[@]}" &&
-        systemctl is-active --quiet "${TIMERS[@]}" ||
-        { ops_error "restore done but timers are not running; scene kept in $scene"; return 1; }
+    resume_timers ||
+        { restore_failed 'timers are not running' "$scene"; return 1; }
     printf '%s\n' "$scene"
 }
 
@@ -449,7 +480,7 @@ usage() {
 case ${1-} in
     '')
         (( $# == 0 )) || { usage; exit 2; }
-        with_operations_lock timer snapshot_db ;;
+        with_operations_lock timer snapshot_db daily ;;
     db)
         (( $# == 1 )) || { usage; exit 2; }
         with_operations_lock backup snapshot_db ;;

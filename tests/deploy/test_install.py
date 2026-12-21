@@ -94,7 +94,7 @@ class InstallTest(unittest.TestCase):
         data = Path(parent) / "data"
         for name in series:
             (data / "cards" / name).mkdir(parents=True)
-            (data / "cards" / name / "cards.json").write_text('{"cards": []}')
+            (data / "cards" / name / "cards.json").write_text(json.dumps({"series": name, "cards": []}))
         (data / "cards/issued_series.json").write_text(json.dumps({"series": sorted(series)}))
         (data / "config").mkdir()
         (data / "config/settings.json").write_text("{}")
@@ -153,6 +153,7 @@ class InstallTest(unittest.TestCase):
         (target / "bot/node_modules/.bin").mkdir(parents=True)
         (target / "bot/node_modules/pkg").mkdir()
         (target / "bot/node_modules/.bin/tool").symlink_to("../pkg")
+        (target / "REVISION").write_text("a" * 40 + "\n")
         self.ok("verify", target, os.getuid())
 
     def test_assembly_rejections(self):
@@ -191,6 +192,9 @@ class InstallTest(unittest.TestCase):
         repo, engine, names = self.fake_repo()
         target = self.root / "release"
         self.ok("assemble", repo, target, engine, self.listing(names))
+        self.fails("verify", target, os.getuid())
+        revision = target / "REVISION"
+        revision.write_text("a" * 40 + "\n")
         self.fails("verify", target, os.getuid(), message="bot/node_modules")
         (target / "bot/node_modules").mkdir()
         self.ok("verify", target, os.getuid())
@@ -202,6 +206,8 @@ class InstallTest(unittest.TestCase):
             undo()
             self.ok("verify", target, os.getuid())
 
+        broken(lambda: revision.write_text("b" * 41 + "\n"),
+               lambda: revision.write_text("b" * 64 + "\n"))
         lib = target / "deploy/lib/common.sh"
         broken(lambda: lib.chmod(0o664), lambda: lib.chmod(0o644))
         broken(lambda: lib.chmod(0o755), lambda: lib.chmod(0o644))
@@ -217,25 +223,52 @@ class InstallTest(unittest.TestCase):
         broken(lambda: unit.rename(target / "moved"), lambda: (target / "moved").rename(unit))
 
     def test_assemble_steps(self):
-        self.ordered(body("assemble_release"), "listing=$(mktemp)",
+        self.ordered(body("assemble_release"), 'rev-parse HEAD', "listing=$(mktemp)",
                      'as_admin git -C "$repo_root" ls-files -z -- bot engine/sql deploy/systemd '
                      'deploy/lib deploy/backup.sh deploy/notify.sh deploy/check.sh >"$listing"',
                      'release_tool assemble "$repo_root" "$target" '
                      '"$repo_root/engine/build/inudoge-engine" "$listing"',
                      "cd -- \"$target/bot\" && npm ci --omit=dev",
                      'chown -R -h root:root -- "$target"', 'chmod -R go-w -- "$target"',
-                     'release_tool verify "$target" 0', 'rm -f -- "$listing"')
+                     '"$target/REVISION"', 'release_tool verify "$target" 0', 'rm -f -- "$listing"')
         self.ordered(body("build_and_test"), "as_admin /bin/bash -c",
                      "cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release",
-                     "cmake --build engine/build -j", "python3 tests/run_all.py")
-        self.ordered(body("main"), 'stage=\'build and test\'', "build_and_test ||",
+                     "cmake --build engine/build -j", "(cd bot && npm ci)", "python3 tests/run_all.py")
+        self.ordered(body("main"), "lock_assembly", 'stage=\'build and test\'', "build_and_test ||",
                      'rm -rf -- "$APP_DIR.new" && assemble_release "$APP_DIR.new"',
                      "with_publication_lock with_operations_lock publish install_locked")
+
+    def test_build_refreshes_test_dependencies(self):
+        (self.root / "bin").mkdir()
+        bot = self.root / "bot"
+        bot.mkdir()
+        for cmd, script in {
+            "cmake": "exit 0",
+            "npm": '[[ $* == ci ]] && read -r version <package-lock.json && '
+                   '[[ $version != bad ]] && echo "$version" >installed',
+            "python3": '[[ $* == tests/run_all.py ]] && read -r want <bot/package-lock.json && '
+                       'read -r have <bot/installed && [[ $have == "$want" ]] && echo "$have"',
+        }.items():
+            binary = self.root / "bin" / cmd
+            binary.write_text("#!/bin/bash\n" + script + "\n")
+            binary.chmod(0o755)
+        for version in ("clean", "changed", "bad"):
+            (bot / "package-lock.json").write_text(version + "\n")
+            probe = subprocess.run(["bash", "-c", """
+source "$1" || exit 1
+repo_root=$2
+as_admin(){ PATH="$repo_root/bin" "$@"; }
+build_and_test
+""", "bash", str(DEPLOY / "install.sh"), str(self.root)],
+                                   env={"PATH": "/usr/bin:/bin"}, text=True, capture_output=True)
+            self.assertEqual(probe.returncode == 0, version != "bad", probe.stderr)
+            self.assertEqual(probe.stdout.strip(), "" if version == "bad" else version)
 
     # ---- AC2 system, account and directories ----------------------------
 
     def test_system_and_account(self):
-        self.ordered(body("check_system"), "command -v", "/usr/bin/node",
+        self.ordered(body("check_system"), "dpkg-query", "apt-get install", "command -v", "/usr/bin/node",
+                     "timedatectl set-ntp true",
                      "systemctl enable --now systemd-time-wait-sync.service",
                      "timedatectl show -p NTPSynchronized --value", "== yes")
         account = body("ensure_runtime_user")
@@ -243,10 +276,30 @@ class InstallTest(unittest.TestCase):
                      "--no-create-home --shell /usr/sbin/nologin inudoge",
                      "$(id -u inudoge) != 0", '"$(id -u -- "$ADMIN")"',
                      "' sudo '", "' wheel '", "*/nologin || $shell == */false",
-                     "sudo -n -l -U inudoge", "grep -q 'may run'")
+                     "LC_ALL=C sudo -n -l -U inudoge", "$status == 1", "is not allowed")
         self.ordered(body("admin_account"), "SUDO_USER", "!= root")
         for command in ("as_admin", "as_inudoge"):
             self.assertIn("/usr/bin/env -i", body(command))
+
+    def test_sudo_denial_must_be_explicit(self):
+        for status, policy, allowed in (
+            (1, "User inudoge is not allowed to run sudo on pi.", True),
+            (0, "Benutzer inudoge darf Befehle ausführen", False),
+            (0, "User inudoge may run commands", False),
+            (1, "sudo: unavailable", False), (1, "", False),
+        ):
+            probe = subprocess.run(["bash", "-c", """
+source "$1"
+ADMIN=admin
+id(){ case "$*" in '-nG inudoge') echo inudoge;; '-u inudoge') echo 100;; *) echo 1000;; esac; }
+getent(){ echo inudoge:x:100:100::/nonexistent:/usr/sbin/nologin; }
+fail(){ return 1; }
+useradd(){ return 1; }
+sudo(){ [[ $LC_ALL == C ]] || return 2; echo "$POLICY"; return "$STATUS"; }
+ensure_runtime_user
+""", "bash", str(DEPLOY / "install.sh")], env={"PATH": "/usr/bin:/bin", "POLICY": policy,
+                                             "STATUS": str(status)}, capture_output=True)
+            self.assertEqual(probe.returncode == 0, allowed, policy)
 
     def test_directories_and_env_files(self):
         dirs = body("prepare_state_dirs")
@@ -379,13 +432,25 @@ class InstallTest(unittest.TestCase):
         expect(None, "data", "content-ready", source=1)
         expect(None, "data", "content-ready", discard=1)
         # Step 7 done earlier, no archive yet: verify, never regenerate.
-        expect("verify", "data")
+        expect(None, "data")
+        expect(None, "data", "data.prev", db="empty")
+        expect(None, "content-ready", source=1, db="empty")
+        expect(None, "staging/data.base", source=1, db="none")
+        expect(None, "data", "content-ready", "update-in-progress")
+        state = self.state("data")
+        (state / "initial-content.sha256").write_text("a" * 64 + "\n")
+        self.assertEqual(self.classify(state, db="empty").stdout.strip(), "verify")
+        self.assertEqual(self.classify(state, db="players").returncode, 1)
+        shutil.rmtree(state)
         expect(None, "data", source=1)
         # Uncommitted publication or restore in progress: stop.
         expect(None, "data", archive=True)
         # Production directory lost or history unclear: never a first install.
         expect(None, archive=True, source=1)
         expect(None, "data.prev", source=1)
+        expect(None, "backups/updates", source=1, db="empty")
+        expect(None, "backups/db/inudoge-db-20261220T000000Z.sqlite.gz", source=1)
+        expect(None, "backups/db/inudoge-db-20261220T000000Z.sqlite.gz", source=1, db="empty")
         expect(None, source=1, db="players")
         expect(None, source=1, db="unknown")
         # New content needs a source.
@@ -419,6 +484,10 @@ class InstallTest(unittest.TestCase):
         manifest = data / "cards/retired/cards.json"
         broken(lambda: manifest.rename(self.root / "m"), lambda: (self.root / "m").rename(manifest),
                message="FileNotFoundError")
+        original_manifest = manifest.read_text()
+        broken(lambda: manifest.write_text(json.dumps({"series": "retired",
+                                                       "cards": [{"id": "999999"}]})),
+               lambda: manifest.write_text(original_manifest), message="outside registered range")
         stray = data / "cards/stray.txt"
         broken(lambda: stray.write_text("x"), stray.unlink)
         pool = data / "config/pool.json"
@@ -444,6 +513,11 @@ class InstallTest(unittest.TestCase):
             self.fails("registry", registry, message="D5")
         registry.write_text('{"a": {"start_id": 1, "reserved_count": 1}}')
         self.ok("registry", registry)
+        for invalid in ({"a": {"start_id": True, "reserved_count": 1}},
+                        {"a": {"start_id": 1, "reserved_count": 2},
+                         "b": {"start_id": 2, "reserved_count": 1}}):
+            registry.write_text(json.dumps(invalid))
+            self.fails("registry", registry)
         data, empty = self.content(self.root / "x", ranges={})
         self.fails("content-check", data, empty, message="D5")
         locked = body("install_locked")

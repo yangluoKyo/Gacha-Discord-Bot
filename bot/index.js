@@ -1,4 +1,5 @@
 import { Client, Events, GatewayIntentBits } from 'discord.js';
+import { dirname, join } from 'node:path';
 import { handleDraw } from './commands/draw.js';
 import { handleInudoge } from './commands/inudoge.js';
 import { handleInventoryButton } from './components/inventoryPagination.js';
@@ -13,6 +14,8 @@ function createDispatcher(env) {
   const logger = createLogger(undefined, [env.DISCORD_TOKEN]);
   const services = {
     guildId: env.GUILD_ID,
+    updateMarker: env.NODE_ENV === 'production'
+      ? join(dirname(env.DATA_DIR), 'update-in-progress') : undefined,
     engineRunner: createEngineRunner(env, { logger }),
     logger,
   };
