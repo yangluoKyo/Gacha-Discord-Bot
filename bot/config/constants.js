@@ -12,7 +12,10 @@ export const COMMAND = Object.freeze({
   PROFILE: 'profile',
   INVENTORY: 'inventory',
 });
-export const INVENTORY_SORT = Object.freeze(['id', 'rarity', 'obtained']);
+export const INVENTORY_ORDER = Object.freeze({ id: 'asc', rarity: 'desc', obtained: 'desc' });
+export const INVENTORY_SORT = Object.freeze(Object.keys(INVENTORY_ORDER));
+export const INVENTORY_ID_LIMIT = 100;
+export const INVENTORY_SERIES = /^[a-z0-9_-]{1,32}$/;
 export const RARITY_COLORS = Object.freeze({
   N: 0xffffff,
   R: 0x0000ff,

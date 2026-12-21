@@ -45,6 +45,10 @@ export function createLogger(write = line => console.log(line), secrets = []) {
   }
 
   function warn({ event, card_id, reason, size, limit }) {
+    if (event === 'inventory_edit_failed') {
+      emit({ event });
+      return;
+    }
     if (event !== 'card_image_unavailable' || typeof card_id !== 'string' ||
         !/^[1-9][0-9]*$/.test(card_id) || !['missing', 'unreadable', 'too_large'].includes(reason)) {
       return;
