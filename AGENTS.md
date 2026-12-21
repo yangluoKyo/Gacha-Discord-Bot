@@ -29,6 +29,7 @@ inudoge 是仅服务一个 `GUILD_ID` 的轻量每日抽卡游戏，目标环境
 
 - 玩家操作经 `engineRunner.js` 调用 `draw`、`profile`、`inventory`。每次启动独立子进程（Child Process），`stdin` 一个 JSON 请求，`stdout` 一个 JSON 响应，诊断走 `stderr`。退出码为零仍须由 `engineProtocol.js` 校验响应和 `ok`。引擎的环境变量白名单（Environment Allowlist）仅含 `DATA_DIR`、`DB_PATH`、`MIGRATION_DIR`，不传凭据。
 - `health`、`migrate` 仅供运维使用。只有 `migrate` 可建库或升级。`migration.cpp` 编排迁移，所有操作通过 `db.cpp` 访问 SQLite。不得改写已发布的迁移文件（Migration Files）或复用已发行卡号。
+- 引擎外的 SQLite 运维例外限于 C§8.9 的备份与恢复，以及 C§8.1、S§4.5 批准的安装业务表判空和更新迁移记录计数。两项查询均以 `inudoge` 只读执行，禁止查询玩家明细。
 - `config/` 仅提供首次安装模板。生成工具只写暂存区（Staging），内容发布与程序更新分开。按授权范围处理 `deploy/`，不得把开发验证扩展到生产数据、真实命令注册或服务切换。
 - 保持单服务器范围，不增加货币、碎片、养成、重复持有数量或 Discord 管理面板。不得把示例数据、示例版本或临时测试参数当作生产决定。
 
